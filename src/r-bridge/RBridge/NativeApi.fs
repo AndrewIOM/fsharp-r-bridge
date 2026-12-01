@@ -193,6 +193,19 @@ module NativeApi =
             getFormals: R_ClosureFormals
         }
 
+    module List =
+
+        [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
+        type SET_VECTOR_ELT = delegate of vec: nativeint * index: nativeint * value: nativeint -> nativeint
+
+        [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
+        type VECTOR_ELT = delegate of vec: nativeint * index: nativeint -> nativeint
+
+        type ListApi = {
+            setVectorElement: SET_VECTOR_ELT
+            getVectorElement: VECTOR_ELT
+        }
+
     [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
     type R_MissingArg = delegate of sexp -> sexp
 
@@ -289,6 +302,7 @@ module NativeApi =
         { construct: Construction.ConstructionApi
           eval: Evaluate.EvaluateApi
           memory: Memory.MemoryApi
+          list: List.ListApi
           symbol: Symbols.SymbolApi
           attribute: Attributes.AttributeApi
           typeof: Types.TypesApi
@@ -383,6 +397,10 @@ module NativeApi =
                 attribute =
                     { getAttrib = get "Rf_getAttrib"
                       setAttrib = get "Rf_setAttrib" }
+                list =
+                    { setVectorElement = get "SET_VECTOR_ELT"
+                      getVectorElement = get "VECTOR_ELT"
+                    }
                 typeof =
                     { getType = Custom.rbridge_typeof
                       isNull = get "Rf_isNull"

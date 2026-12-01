@@ -20,9 +20,9 @@ module MemoryPool =
     let private genericVecCode = 19
 
     /// Create a fresh memory pool and protect it from R's GC.
-    let create size (invoke:(NativeApi.REngine -> nativeint) -> nativeint) =
-        let vec = invoke(fun e -> e.Api.allocVector.Invoke(genericVecCode, size))
-        invoke(fun e -> e.Api.memory.preserveObj.Invoke vec) |> ignore
+    let create size (engine: NativeApi.REngine) =
+        let vec = engine.Api.allocVector.Invoke(genericVecCode, size)
+        engine.Api.memory.preserveObj.Invoke vec |> ignore
         {
             BackingVector = vec
             FreeSlots = [ 0 .. size - 1 ] |> List.rev |> Collections.Generic.Stack
@@ -30,36 +30,35 @@ module MemoryPool =
             Size = size
         }
 
-    let private setVecElement (invoke:(NativeApi.REngine -> nativeint) -> nativeint) (vec:nativeint) index (value:nativeint) =
-        let ptr = invoke(fun engine -> engine.Api.pointers.vectorPointer vec)
-        System.Runtime.InteropServices.Marshal.WriteIntPtr(ptr, index * IntPtr.Size, value)
+    let private setVecElement (engine: NativeApi.REngine) (vec:nativeint) index (value:nativeint) =
+        engine.Api.list.setVectorElement.Invoke(vec, index, value)
+        |> ignore
 
-    let private readVecElement (invoke:(NativeApi.REngine -> nativeint) -> nativeint) (vec:nativeint) i =
-        let ptr = invoke(fun engine -> engine.Api.pointers.vectorPointer vec)
-        System.Runtime.InteropServices.Marshal.ReadIntPtr(ptr, i * IntPtr.Size)
+    let private getVecElement (engine: NativeApi.REngine) (vec:nativeint) i =
+        engine.Api.list.getVectorElement.Invoke(vec, i)
 
     /// Remove protections for any unused objects, and add
     /// them back into the available slot list.
-    let purge (invoke:(NativeApi.REngine -> nativeint) -> nativeint) (pool:MemoryPool) =
+    let purge (engine: NativeApi.REngine) (pool:MemoryPool) =
         let mutable slot = 0
-        let nil = invoke(fun e -> e.Api.nilValue)
+        let nil = engine.Api.nilValue
         while pool.ReleaseQueue.TryDequeue &slot do
-            setVecElement invoke pool.BackingVector slot nil
+            setVecElement engine pool.BackingVector slot nil
             pool.FreeSlots.Push slot
 
     /// In-place mutation of the pool to expand its size.
-    let expand (invoke:(NativeApi.REngine -> nativeint) -> nativeint) (invokeUnit:(NativeApi.REngine -> unit) -> unit) (pool:MemoryPool) =
+    let expand (engine: NativeApi.REngine) (pool:MemoryPool) =
         let newSize = pool.Size * 2
-        let newVec = NativeApi.allocVector genericVecCode newSize |> invoke
-        NativeApi.protect newVec |> invoke |> ignore
+        let newVec = NativeApi.allocVector genericVecCode newSize engine
+        NativeApi.protect newVec engine |> ignore
 
         try
             for i = 0 to pool.Size - 1 do
-                let existing = readVecElement invoke pool.BackingVector i
-                setVecElement invoke newVec i existing
+                let existing = getVecElement engine pool.BackingVector i
+                setVecElement engine newVec i existing
 
-            invoke(fun engine -> engine.Api.memory.preserveObj.Invoke newVec) |> ignore
-            invoke(fun engine -> engine.Api.memory.releaseObj.Invoke pool.BackingVector) |> ignore
+            engine.Api.memory.preserveObj.Invoke newVec |> ignore
+            engine.Api.memory.releaseObj.Invoke pool.BackingVector |> ignore
 
             for i = newSize - 1 downto pool.Size do
                 pool.FreeSlots.Push i
@@ -67,17 +66,17 @@ module MemoryPool =
             pool.Size <- newSize
             pool.BackingVector <- newVec
 
-        finally NativeApi.unprotect 1 |> invokeUnit
+        finally NativeApi.unprotect 1 engine
 
-    let protectSexp (sexp:nativeint) (invoke:(NativeApi.REngine -> nativeint) -> nativeint) (invokeUnit:(NativeApi.REngine -> unit) -> unit) (pool:MemoryPool) =
-        NativeApi.protect sexp |> invoke |> ignore
+    let protectSexp (sexp:nativeint) (engine: NativeApi.REngine) (pool:MemoryPool) =
+        NativeApi.protect sexp engine |> ignore
         try
-            purge invoke pool
-            if pool.FreeSlots.Count = 0 then expand invoke invokeUnit pool
+            purge engine pool
+            if pool.FreeSlots.Count = 0 then expand engine pool
             let slot = pool.FreeSlots.Pop()
-            setVecElement invoke pool.BackingVector slot sexp
+            setVecElement engine pool.BackingVector slot sexp
             slot
-        finally NativeApi.unprotect 1 |> invokeUnit |> ignore
+        finally NativeApi.unprotect 1 engine |> ignore
 
     let unprotectSexp (slot:int) (pool:MemoryPool) =
         pool.ReleaseQueue.Enqueue slot

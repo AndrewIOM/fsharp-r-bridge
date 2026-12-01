@@ -99,7 +99,8 @@ module RInterop =
     /// May be called from multiple threads.
     type RInstance =
         { engineId: Guid
-          memoryPool: MemoryPool.MemoryPool
+          protect : nativeint -> int
+          unprotect : int -> unit
           invoke : (NativeApi.REngine -> nativeint) -> nativeint
           invokeUnit : (NativeApi.REngine -> unit) -> unit
           invokeInt : (NativeApi.REngine -> int) -> int
@@ -113,17 +114,22 @@ module RInterop =
         | InvokeI     of (NativeApi.REngine -> int)       * TaskCompletionSource<int>
         | InvokeF     of (NativeApi.REngine -> float)     * TaskCompletionSource<float>
         | InvokeIP    of (NativeApi.REngine -> IntPtr)    * TaskCompletionSource<IntPtr>
+        | Protect     of nativeint                        * TaskCompletionSource<int>
         | Shutdown    of TaskCompletionSource<unit>
 
-    let startR (rLocation: EngineHost.RLocation) (logger: Logging.Logger) : BlockingCollection<RCommand> =
+    let startR (rLocation: EngineHost.RLocation) (logger: Logging.Logger) : BlockingCollection<RCommand> * (int -> unit) =
 
         let queue = new BlockingCollection<RCommand>()
+        let readyTcs = TaskCompletionSource<int -> unit> TaskCreationOptions.RunContinuationsAsynchronously
 
         let thread = Thread(ThreadStart(fun () ->            
 
             logger.debug <| sprintf "Starting R on dedicated background thread %i." Thread.CurrentThread.ManagedThreadId
             let engine = initialiseAt' rLocation logger
             logger.debug <| sprintf "R started on thread %i." Thread.CurrentThread.ManagedThreadId
+
+            let memoryPool = MemoryPool.create 2048 engine
+            readyTcs.SetResult(fun slot -> MemoryPool.unprotectSexp slot memoryPool)
 
             let rec pump () =
                 logger.debug <| sprintf "Started listening for R commands on thread %i." Thread.CurrentThread.ManagedThreadId
@@ -167,6 +173,13 @@ module RInterop =
                         with ex ->
                             tcs.SetException ex
 
+                    | Protect (sexp,tcs) ->
+                        try
+                            let slot = MemoryPool.protectSexp sexp engine memoryPool
+                            tcs.SetResult(slot)
+                        with ex ->
+                            tcs.SetException(ex)
+
                     | Shutdown tcs ->
                         try
                             NativeApi.endEmbeddedR 0 engine
@@ -181,9 +194,10 @@ module RInterop =
         thread.IsBackground <- true
         thread.Start()
 
-        queue
+        let unprotect = readyTcs.Task.Result
+        queue, unprotect
 
-    let mkInstance (queue: BlockingCollection<RCommand>) : RInstance =
+    let mkInstance (queue: BlockingCollection<RCommand>) (unprotectFn:int->unit) : RInstance =
         let invoke work =
             let tcs = TaskCompletionSource<nativeint>()
             queue.Add(Invoke(work, tcs))
@@ -214,10 +228,14 @@ module RInterop =
             queue.Add(Shutdown tcs)
             tcs.Task.Result
 
-        let memoryPool = MemoryPool.create 100 invoke
-
+        let protect work =
+            let tcs = TaskCompletionSource<int>()
+            queue.Add(Protect(work, tcs))
+            tcs.Task.Result
+            
         { engineId    = Guid.NewGuid()
-          memoryPool  = memoryPool
+          protect     = protect
+          unprotect   = unprotectFn
           invoke      = invoke
           invokeUnit  = invokeUnit
           invokeInt   = invokeInt
@@ -230,8 +248,8 @@ module RInterop =
     /// If a location is not specified, will look for
     /// system R.
     let initialiseAt rLocation logger =
-        let queue = startR rLocation logger
-        mkInstance queue
+        let queue, unprotectFn = startR rLocation logger
+        mkInstance queue unprotectFn
         
     let initialise (logger: Logging.Logger) =
         let loc = EngineHost.findSystemR ()

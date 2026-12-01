@@ -11,8 +11,8 @@ type SymbolicExpression =
         member this.Handle = this.Ptr
         
         static member OfSexp (engine: RInterop.RInstance) sexp =
-            let slot = MemoryPool.protectSexp sexp engine.invoke engine.invokeUnit engine.memoryPool
-            let unprotect = fun () -> MemoryPool.unprotectSexp slot engine.memoryPool
+            let slot = engine.protect sexp
+            let unprotect = fun () -> engine.unprotect slot
             { Ptr = sexp; EngineId = engine.engineId; Unprotect = unprotect }
 
         interface IDisposable with

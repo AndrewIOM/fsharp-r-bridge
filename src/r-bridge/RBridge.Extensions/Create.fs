@@ -16,16 +16,14 @@ module Create =
     let stringVector (engine: RInterop.RInstance) (strings: string option seq) : SymbolicExpression =
         let vec =
             engine.invoke(fun e -> e.Api.allocVector.Invoke(typeAsInt CharacterVector, Seq.length strings))
-        use vecExpr = SymbolicExpression.OfSexp engine vec
-
+        let vecExpr = SymbolicExpression.OfSexp engine vec
         for i = 0 to Seq.length strings - 1 do
             let charPtr =
                 match Seq.item i strings with
                 | Some s -> engine.invoke(fun e -> e.Api.symbol.mkChar.Invoke s)
                 | None -> engine.invoke(fun e -> e.Api.naString)
 
-            use charExpr = SymbolicExpression.OfSexp engine charPtr
-
+            let charExpr = SymbolicExpression.OfSexp engine charPtr
             SymbolicExpression.setVectorElement engine vecExpr i charExpr
 
         SymbolicExpression.OfSexp engine vec

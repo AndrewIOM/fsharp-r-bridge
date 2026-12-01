@@ -17,7 +17,6 @@ let create =
                   Environment.ofNamespace engine.Value "base"
               let meanOpt =
                   Environment.tryGetValue engine.Value baseNs "mean"
-
               match meanOpt with
               | None -> failtest "mean not found in base namespace"
               | Some mean ->
@@ -77,4 +76,9 @@ let symExTests =
 
 [<EntryPoint>]
 let main argv =
-    Tests.runTestsInAssemblyWithCLIArgs [ Sequenced ] argv
+
+    printfn "Turning on 'GC torture' mode in R (to catch potential memory errors)."
+    let g = Environment.globalEnv engine.Value
+    let r = Evaluate.tryEval "gctorture(TRUE)" g engine.Value
+
+    Tests.runTestsInAssemblyWithCLIArgs [ Sequenced; Debug ] argv
