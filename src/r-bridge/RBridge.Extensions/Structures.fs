@@ -15,7 +15,7 @@ module PairList =
             let tail = build engine rest
 
             let node =
-                engine.invoke(fun e -> e.Api.construct.cons.Invoke(value.ptr, tail))
+                engine.invoke(fun e -> e.Api.construct.cons.Invoke(value.Handle, tail))
 
             match name with
             | Some name ->
@@ -28,21 +28,23 @@ module PairList =
 
     let rec read (engine: RInterop.RInstance) (sexp: SymbolicExpression) : (string option * SymbolicExpression) list =
 
-        if sexp.ptr = engine.invoke(fun e -> e.Api.nilValue) then
+        if sexp.Handle = engine.invoke(fun e -> e.Api.nilValue) then
             []
         else
-            let tag = engine.invoke(fun e -> e.Api.linkedLists.getTag sexp.ptr)
+            let tag = engine.invoke(fun e -> e.Api.linkedLists.getTag sexp.Handle)
+            let tagExpr = SymbolicExpression.OfSexp engine tag
             let nameOpt =
-                match { ptr = tag } with
-                | t when t.ptr = engine.invoke(fun e -> e.Api.nilValue) -> None
+                match tagExpr with
+                | t when t.Handle = engine.invoke(fun e -> e.Api.nilValue) -> None
                 | t when SymbolicExpression.getType engine t = Symbol ->
                     Some <| Extract.extractSymbol engine t
                 | _ -> None
 
-            let carPtr = engine.invoke(fun e -> e.Api.linkedLists.getCar sexp.ptr)
-            let cdrPtr = engine.invoke(fun e -> e.Api.linkedLists.getCdr sexp.ptr)
-            let value = { ptr = carPtr }
-            (nameOpt, value) :: read engine { ptr = cdrPtr }
+            let carPtr = engine.invoke(fun e -> e.Api.linkedLists.getCar sexp.Handle)
+            let cdrPtr = engine.invoke(fun e -> e.Api.linkedLists.getCdr sexp.Handle)
+            let value = SymbolicExpression.OfSexp engine carPtr
+            let cdrExpr = SymbolicExpression.OfSexp engine cdrPtr
+            (nameOpt, value) :: read engine cdrExpr
 
 
 module Attributes =
@@ -64,14 +66,14 @@ module Lists =
     open System
     open System.Runtime.InteropServices
 
-    let getListItem (engine: RInterop.RInstance) index sexp =
+    let getListItem (engine: RInterop.RInstance) index (sexp: SymbolicExpression) =
         let ptr =
-            engine.invoke(fun e -> e.Api.pointers.vectorPointer sexp.ptr)
+            engine.invoke(fun e -> e.Api.pointers.vectorPointer sexp.Handle)
 
         let elemPtr =
             Marshal.ReadIntPtr(ptr, index * IntPtr.Size)
 
-        { ptr = elemPtr }
+        SymbolicExpression.OfSexp engine elemPtr
 
     let getListItemByName engine (name: string) sexp =
         let names =
@@ -90,8 +92,9 @@ module Evaluate =
     let internal extractError (engine: RInterop.RInstance) errPtr =
         if errPtr = 0n then "R evaluation error (no error provided)"
         else
-            let t = SymbolicExpression.getType engine { ptr = errPtr }
-            let msgExpr = Lists.getListItemByName engine "message" { ptr = errPtr }
+            let errorExpr = SymbolicExpression.OfSexp engine errPtr
+            let t = SymbolicExpression.getType engine errorExpr
+            let msgExpr = Lists.getListItemByName engine "message" errorExpr
             match getType engine msgExpr with
             | CharacterVector ->
                 Extract.extractStringArray engine msgExpr
@@ -118,7 +121,8 @@ module Evaluate =
             NativeApi.Evaluate.ParseStatus.PARSE_NULL
 
         let exprVec =
-            engine.invoke(fun e -> e.Api.eval.parseVector.Invoke(strVec.ptr, -1, &status, NativeApi.nilValue e))
+            engine.invoke(fun e -> e.Api.eval.parseVector.Invoke(strVec.Handle, -1, &status, NativeApi.nilValue e))
+        let exprVecExpr = SymbolicExpression.OfSexp engine exprVec
 
         if status <> NativeApi.Evaluate.ParseStatus.PARSE_OK then
             failwithf "Parse error (%A) in expression: %s" status code
@@ -129,10 +133,10 @@ module Evaluate =
         // Extract the first (and only) parsed expression from the VECSXP,
         // as a EXPRSXP:
         let firstExpr =
-            SymbolicExpression.getVectorElement engine { ptr = exprVec } 0
+            SymbolicExpression.getVectorElement engine exprVecExpr 0
 
-        match tryEval' firstExpr.ptr env.Pointer engine with
-        | Ok ptr -> Ok { ptr = ptr }
+        match tryEval' firstExpr.Handle env.Pointer engine with
+        | Ok ptr -> SymbolicExpression.OfSexp engine ptr |> Ok
         | Error errPtr -> extractError engine errPtr |> Error
 
     /// Call a function with named and / or unnamed arguments, formatted as a
@@ -148,11 +152,11 @@ module Evaluate =
         let callPtr =
             engine.invoke(fun e -> e.Api.construct.allocLang.Invoke(List.length args + 1))
 
-        engine.invokeUnit(fun e -> e.Api.linkedLists.setCar callPtr fn.ptr)
+        engine.invokeUnit(fun e -> e.Api.linkedLists.setCar callPtr fn.Handle)
         engine.invokeUnit(fun e -> e.Api.linkedLists.setCdr callPtr pairlist)
 
         match tryEval' callPtr rEnv.Pointer engine with
-        | Ok ptr -> Ok { ptr = ptr }
+        | Ok ptr -> SymbolicExpression.OfSexp engine ptr |> Ok
         | Error errPtr -> extractError engine errPtr |> Error
 
 
@@ -163,15 +167,15 @@ module Promise =
     let force (engine: RInterop.RInstance) sexp =
         match SymbolicExpression.getType engine sexp with
         | Promise ->
-            if sexp.ptr = engine.invoke(fun e -> e.Api.missingArg) then
+            if sexp.Handle = engine.invoke(fun e -> e.Api.missingArg) then
                 failwith "Cannot force a missing argument"
 
             let globalEnv = engine.invoke(fun e -> e.Api.globalEnv)
             let forcedPtr =
-                Evaluate.tryEval' sexp.ptr globalEnv engine
+                Evaluate.tryEval' sexp.Handle globalEnv engine
                 |> Result.defaultWith (fun _ -> failwith "Could not force expression")
 
-            { ptr = forcedPtr }
+            SymbolicExpression.OfSexp engine forcedPtr
         | _ -> sexp
 
 
@@ -191,7 +195,7 @@ module Environment =
     /// Convert a symbolic expression pointer to an environment, if it is one.
     let ofSExp engine sexp =
         match SymbolicExpression.getType engine sexp with
-        | Environment -> REnvironment sexp.ptr |> Some
+        | Environment -> REnvironment sexp.Handle |> Some
         | _ -> None
 
     let ofPackage (engine: RInterop.RInstance) (pkgName: string) =
@@ -221,7 +225,7 @@ module Environment =
         if valuePtr = unboundVal then
             None
         else
-            Some { ptr = valuePtr }
+            Some <| SymbolicExpression.OfSexp engine valuePtr
 
 
 module Vector =
@@ -245,7 +249,7 @@ module Classes =
         match SymbolicExpression.tryGetAttribute sexp "class" engine with
         | None -> []
         | Some cl ->
-            if cl.ptr = engine.invoke(fun e -> e.Api.nilValue) then []
+            if cl.Handle = engine.invoke(fun e -> e.Api.nilValue) then []
             else
                 match SymbolicExpression.getType engine cl with
                 | SymbolicExpression.CharacterVector ->
@@ -256,8 +260,8 @@ module Classes =
 
 module S4 =
 
-    let isS4 (engine:RInterop.RInstance) sexp =
-        if engine.invoke(fun e -> e.Api.typeof.isS4.Invoke sexp.ptr) <> 0 then true else false
+    let isS4 (engine:RInterop.RInstance) (sexp: SymbolicExpression) =
+        if engine.invoke(fun e -> e.Api.typeof.isS4.Invoke sexp.Handle) <> 0 then true else false
 
     let tryGetSlotTypes engine sexpS4 =
         let globalEnv = Environment.globalEnv engine
@@ -289,16 +293,16 @@ module S4 =
                     Some(Array.zip names types |> Map.ofArray)
                 | _ -> None)
 
-    let tryGetSlot (engine: RInterop.RInstance) sexp slotName =
+    let tryGetSlot (engine: RInterop.RInstance) (sexp: SymbolicExpression) slotName =
         let sym = NativeApi.install slotName |> engine.invoke
 
         let ptr =
-            NativeApi.getAttribute sexp.ptr sym |> engine.invoke
+            NativeApi.getAttribute sexp.Handle sym |> engine.invoke
 
         if ptr = engine.invoke(fun e -> e.Api.nilValue) then
             None
         else
-            Some { ptr = ptr }
+            Some <| SymbolicExpression.OfSexp engine ptr
 
 module S3 =
 
@@ -365,7 +369,7 @@ module Symbol =
         if v = 0n then
             None
         else
-            Some { ptr = v }
+            Some <| SymbolicExpression.OfSexp engine v
 
 module Closures =
 
@@ -399,17 +403,18 @@ module Closures =
         match SymbolicExpression.getType engine closure with
         | SymbolicExpression.Closure ->
 
-            let formalsPtr = engine.invoke(fun e -> e.Api.closures.getFormals.Invoke closure.ptr)
+            let formalsPtr = engine.invoke(fun e -> e.Api.closures.getFormals.Invoke closure.Handle)
             if formalsPtr = engine.invoke(fun e -> e.Api.nilValue)
             then None
             else
-                let raw = PairList.read engine { ptr = formalsPtr }
+                let formals = SymbolicExpression.OfSexp engine formalsPtr
+                let raw = PairList.read engine formals
                 raw
                 |> List.choose (fun (nameOpt, defaultExpr) ->
                     nameOpt |> Option.map (fun name ->
 
                         let def =
-                            if defaultExpr.ptr = engine.invoke(fun e -> e.Api.missingArg) then
+                            if defaultExpr.Handle = engine.invoke(fun e -> e.Api.missingArg) then
                                 Missing
                             else
                                 match SymbolicExpression.getType engine defaultExpr with

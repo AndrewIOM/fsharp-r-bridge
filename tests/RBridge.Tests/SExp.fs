@@ -20,8 +20,9 @@ let exprTypes =
                   engine.Value.invoke(fun e ->
                     NativeApi.mkString "Hello string" e)
 
+              let e = SymbolicExpression.OfSexp engine.Value str
               let t =
-                  SymbolicExpression.getType engine.Value { ptr = str }
+                  SymbolicExpression.getType engine.Value e
 
               Expect.equal t SymbolicExpression.CharacterVector "String was not inferred as string by R"
 
@@ -30,7 +31,7 @@ let exprTypes =
               let ptr =
                   engine.Value.invoke(fun e -> e.Api.symbol.mkChar.Invoke "x")
 
-              let sexp = { ptr = ptr }
+              let sexp = SymbolicExpression.OfSexp engine.Value ptr
 
               let t =
                   SymbolicExpression.getType engine.Value sexp
@@ -42,7 +43,7 @@ let exprTypes =
               let ptr =
                   engine.Value.invoke(fun e -> e.Api.allocVector.Invoke(SymbolicExpression.typeAsInt SymbolicExpression.IntegerVector, 5))
 
-              let sexp = { ptr = ptr }
+              let sexp = SymbolicExpression.OfSexp engine.Value ptr
 
               let t =
                   SymbolicExpression.getType engine.Value sexp
@@ -54,7 +55,7 @@ let exprTypes =
               let ptr =
                   engine.Value.invoke(fun e -> e.Api.allocVector.Invoke(SymbolicExpression.typeAsInt SymbolicExpression.RealVector, 3))
 
-              let sexp = { ptr = ptr }
+              let sexp = SymbolicExpression.OfSexp engine.Value ptr
 
               let t =
                   SymbolicExpression.getType engine.Value sexp
@@ -71,7 +72,7 @@ let exprTypes =
               let ptr =
                   engine.Value.invoke(fun e -> e.Api.construct.cons.Invoke(car, cdr))
 
-              let sexp = { ptr = ptr }
+              let sexp = SymbolicExpression.OfSexp engine.Value ptr
 
               let t =
                   SymbolicExpression.getType engine.Value sexp
@@ -86,7 +87,7 @@ let exprTypes =
               let ptr =
                   engine.Value.invoke(fun e -> e.Api.construct.lang1.Invoke sym)
 
-              let sexp = { ptr = ptr }
+              let sexp = SymbolicExpression.OfSexp engine.Value ptr
 
               let t =
                   SymbolicExpression.getType engine.Value sexp

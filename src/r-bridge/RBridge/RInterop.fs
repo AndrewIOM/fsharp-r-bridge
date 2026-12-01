@@ -85,7 +85,7 @@ module RInterop =
         logger.debug <| sprintf  "Saved locale: %A" savedLocale
         logger.debug <| sprintf "Culture before restore = %A" System.Globalization.CultureInfo.CurrentCulture
         logger.debug <| sprintf  "Starting embedded R"
-        NativeApi.startEmbeddedR args engine
+        NativeApi.startEmbeddedR args engine |> ignore
         logger.debug <| sprintf "Culture after restore = %A" System.Globalization.CultureInfo.CurrentCulture
         Locale.setEnvironment savedLocale
 
@@ -98,7 +98,9 @@ module RInterop =
     /// An R instance running on it's own dedicated thread.
     /// May be called from multiple threads.
     type RInstance =
-        { invoke : (NativeApi.REngine -> nativeint) -> nativeint
+        { engineId: Guid
+          memoryPool: MemoryPool.MemoryPool
+          invoke : (NativeApi.REngine -> nativeint) -> nativeint
           invokeUnit : (NativeApi.REngine -> unit) -> unit
           invokeInt : (NativeApi.REngine -> int) -> int
           invokeFloat : (NativeApi.REngine -> float) -> float
@@ -212,7 +214,11 @@ module RInterop =
             queue.Add(Shutdown tcs)
             tcs.Task.Result
 
-        { invoke      = invoke
+        let memoryPool = MemoryPool.create 100 invoke
+
+        { engineId    = Guid.NewGuid()
+          memoryPool  = memoryPool
+          invoke      = invoke
           invokeUnit  = invokeUnit
           invokeInt   = invokeInt
           invokeFloat = invokeFloat

@@ -8,6 +8,7 @@
     <Compile Include="EngineHost.fs" />
     <Compile Include="NativeApi.fs" />
     <Compile Include="Logging.fs" />
+    <Compile Include="MemoryPool.fs" />
     <Compile Include="RInterop.fs" />
     <Compile Include="SExp.fs" />
     <Compile Include="Devices.fs" />
@@ -21,5 +22,4 @@
           Pack="true"
           PackagePath="runtimes" />
   </ItemGroup>
-  <Import Project="native/native.props" />
 </Project>

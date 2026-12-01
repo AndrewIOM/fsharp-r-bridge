@@ -118,7 +118,7 @@ let stress =
                   let ptr =
                       engine.Value.invoke(fun e -> e.Api.symbol.mkChar.Invoke "x")
 
-                  let sexp = { ptr = ptr }
+                  let sexp = SymbolicExpression.OfSexp engine.Value ptr
                   let t = Extract.extractChar engine.Value sexp
                   if t <> "x" then ok <- false
 
@@ -147,8 +147,8 @@ let closureTests =
             Expect.sequenceEqual kinds [Closures.Normal; Closures.VarArgs] "Kinds should be Normal and VarArgs"
 
             let defaults = formals.Value |> List.map (fun f -> f.Default)
-            Expect.isTrue (defaults.[0] = Closures.Missing) "x should be Missing"
-            Expect.isTrue (defaults.[1] = Closures.Missing) "... should be Missing"
+            Expect.isTrue defaults.[0].IsMissing "x should be Missing"
+            Expect.isTrue defaults.[1].IsMissing "... should be Missing"
 
     ]
 

@@ -16,6 +16,7 @@ module Create =
     let stringVector (engine: RInterop.RInstance) (strings: string option seq) : SymbolicExpression =
         let vec =
             engine.invoke(fun e -> e.Api.allocVector.Invoke(typeAsInt CharacterVector, Seq.length strings))
+        use vecExpr = SymbolicExpression.OfSexp engine vec
 
         for i = 0 to Seq.length strings - 1 do
             let charPtr =
@@ -23,9 +24,11 @@ module Create =
                 | Some s -> engine.invoke(fun e -> e.Api.symbol.mkChar.Invoke s)
                 | None -> engine.invoke(fun e -> e.Api.naString)
 
-            SymbolicExpression.setVectorElement engine { ptr = vec } i { ptr = charPtr }
+            use charExpr = SymbolicExpression.OfSexp engine charPtr
 
-        { ptr = vec }
+            SymbolicExpression.setVectorElement engine vecExpr i charExpr
+
+        SymbolicExpression.OfSexp engine vec
 
     /// Create an integer vector in R, where F# None values correspond
     /// to R's internal representation of NA.
@@ -33,6 +36,7 @@ module Create =
         let xs = Seq.toArray ints
         let n = Array.length xs
         let vec = engine.invoke(fun e -> e.Api.allocVector.Invoke(typeAsInt IntegerVector, n))
+        let vecExpr = SymbolicExpression.OfSexp engine vec
 
         let ptr = engine.invoke(fun e -> e.Api.pointers.integerPointer vec)
 
@@ -43,7 +47,7 @@ module Create =
                 | Some v -> v
             Marshal.WriteInt32(ptr, idx * sizeof<int>, value)
 
-        { ptr = vec }
+        vecExpr
 
     /// Create a real numeric vector in R, where F# None values correspond
     /// to NAs in R.
@@ -61,7 +65,7 @@ module Create =
 
             Marshal.WriteInt64(ptr, i * sizeof<int64>, bits)
 
-        { ptr = vec }
+        SymbolicExpression.OfSexp engine vec
 
     let dateVector (engine: RInterop.RInstance) (dates: RDate option seq) =
         let dayOffsets =
@@ -70,7 +74,7 @@ module Create =
         let vec = realVector engine dayOffsets
         let cls = NativeApi.install "class" |> engine.invoke
         let dateClass = NativeApi.mkString "Date" |> engine.invoke
-        NativeApi.setAttribute vec.ptr cls dateClass |> engine.invokeUnit
+        NativeApi.setAttribute vec.Handle cls dateClass |> engine.invokeUnit
         vec
 
     let dateTimeVector (engine: RInterop.RInstance) (values: RDateTime option seq) : SymbolicExpression =
@@ -92,12 +96,12 @@ module Create =
         let classes = [ Some "POSIXct"; Some "POSIXt" ]
         let classVec = stringVector engine classes
         let cls = NativeApi.install "class" |> engine.invoke
-        NativeApi.setAttribute vec.ptr cls classVec.ptr |> engine.invokeUnit
+        NativeApi.setAttribute vec.Handle cls classVec.Handle |> engine.invokeUnit
         match timezone with
         | Some tz ->
             let tzVec = NativeApi.mkString tz |> engine.invoke
             let tzSym = NativeApi.install "tzone" |> engine.invoke
-            NativeApi.setAttribute vec.ptr tzSym tzVec |> engine.invokeUnit
+            NativeApi.setAttribute vec.Handle tzSym tzVec |> engine.invokeUnit
         | None -> ()
         vec
 
@@ -114,7 +118,7 @@ module Create =
             | None -> NAs.intNa
             |> fun v -> Marshal.WriteInt32(ptr, i * sizeof<int>, v)
 
-        { ptr = vec }
+        SymbolicExpression.OfSexp engine vec
 
     let complexVector (engine: RInterop.RInstance) values : SymbolicExpression =
 
@@ -133,4 +137,4 @@ module Create =
             offset + 2 * sizeof<double>
         ) 0 |> ignore
 
-        { ptr = vec }
+        SymbolicExpression.OfSexp engine vec

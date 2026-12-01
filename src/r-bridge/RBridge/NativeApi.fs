@@ -69,13 +69,21 @@ module NativeApi =
     module Memory =
 
         [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
+        type R_PreserveObject = delegate of sexp -> sexp
+
+        [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
+        type R_ReleaseObject = delegate of sexp -> sexp
+
+        [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
         type Rf_protect = delegate of sexp -> sexp
 
         [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
         type Rf_unprotect = delegate of int -> unit
 
         type MemoryApi =
-            { protect: Rf_protect
+            { preserveObj: R_PreserveObject
+              releaseObj: R_ReleaseObject
+              protect: Rf_protect
               unprotect: Rf_unprotect }
 
     module Symbols =
@@ -363,7 +371,9 @@ module NativeApi =
                     { tryEval = get "R_tryEvalSilent"
                       parseVector = get "R_ParseVector" }
                 memory =
-                    { protect = get "Rf_protect"
+                    { preserveObj = get "R_PreserveObject"
+                      releaseObj = get "R_ReleaseObject"
+                      protect = get "Rf_protect"
                       unprotect = get "Rf_unprotect" }
                 symbol =
                     { install = get "Rf_install"
@@ -582,10 +592,11 @@ module NativeApi =
     let startEmbeddedR argv =
         fun running ->
             let init =  withArgv argv running.Api.initR.Invoke
-            if init <> 0 then failwith "Could not initialise R."
-            Marshal.WriteInt64(running.CStackLimit, -1L)
-            Marshal.WriteInt32(running.SignalHandlers, 0)
-            running.Api.setupMainLoop.Invoke()
+            if init <> 0 then Error "Could not initialise R."
+            else
+                Marshal.WriteInt64(running.CStackLimit, -1L)
+                Marshal.WriteInt32(running.SignalHandlers, 0)
+                running.Api.setupMainLoop.Invoke() |> Ok
 
     let endEmbeddedR status =
         fun running -> running.Api.endEmbeddedR.Invoke(status)

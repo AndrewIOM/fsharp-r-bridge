@@ -14,7 +14,7 @@ let environmentTests =
           testCase "globalEnv is an environment"
           <| fun _ ->
               let env = Environment.globalEnv engine.Value
-              let sexp = { ptr = env.Pointer }
+              let sexp = SymbolicExpression.OfSexp engine.Value env.Pointer
 
               let t =
                   SymbolicExpression.getType engine.Value sexp
@@ -26,7 +26,7 @@ let environmentTests =
               let baseNs =
                   Environment.ofNamespace engine.Value "base"
 
-              let sexp = { ptr = baseNs.Pointer }
+              let sexp = SymbolicExpression.OfSexp engine.Value baseNs.Pointer
 
               let t =
                   SymbolicExpression.getType engine.Value sexp
@@ -38,7 +38,7 @@ let environmentTests =
               let dsEnv =
                   Environment.ofPackage engine.Value "datasets"
 
-              let sexp = { ptr = dsEnv.Pointer }
+              let sexp = SymbolicExpression.OfSexp engine.Value dsEnv.Pointer
 
               let t =
                   SymbolicExpression.getType engine.Value sexp
@@ -57,7 +57,7 @@ let environmentTests =
           testCase "createEmpty creates an environment"
           <| fun _ ->
               let env = Environment.createEmpty engine.Value
-              let sexp = { ptr = env.Pointer }
+              let sexp = SymbolicExpression.OfSexp engine.Value env.Pointer
 
               let t =
                   SymbolicExpression.getType engine.Value sexp
@@ -73,7 +73,7 @@ let environmentTests =
           testCase "ofSExp recognises environments"
           <| fun _ ->
               let env = Environment.globalEnv engine.Value
-              let sexp = { ptr = env.Pointer }
+              let sexp = SymbolicExpression.OfSexp engine.Value env.Pointer
 
               match Environment.ofSExp engine.Value sexp with
               | Some _ -> () // OK
@@ -121,7 +121,8 @@ let environmentTests =
                   true
               else
                   let emptyEnv = Environment.globalEnv engine.Value
-                  Environment.tryGetValue engine.Value emptyEnv sym = None
+                  let v = Environment.tryGetValue engine.Value emptyEnv sym
+                  v.IsNone
 
           ]
 
