@@ -66,7 +66,7 @@ let create =
           testProperty "Date only vector"
           <| fun (daysSince1970: int option array) ->
             let dates = daysSince1970 |> Array.map (Option.map RDate.fromDaysSinceEpoch)
-            let v = Create.dateVector engine.Value dates
+            use v = Create.dateVector engine.Value dates
             let roundTrip = Extract.extractDateArray engine.Value v
             Expect.sequenceEqual roundTrip dates "dates were changed in R"
 
@@ -118,8 +118,7 @@ let stress =
                   let ptr =
                       engine.Value.invoke(fun e -> e.Api.symbol.mkChar.Invoke "x")
 
-                  let sexp = SymbolicExpression.OfSexp engine.Value ptr
-                  let t = Extract.extractChar engine.Value sexp
+                  let t = Extract.extractChar engine.Value ptr
                   if t <> "x" then ok <- false
 
               Expect.isTrue ok "CHARSXP should always classify as Char"

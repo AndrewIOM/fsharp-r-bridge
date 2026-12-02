@@ -69,10 +69,10 @@ module NativeApi =
     module Memory =
 
         [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
-        type R_PreserveObject = delegate of sexp -> sexp
+        type R_PreserveObject = delegate of sexp -> unit
 
         [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
-        type R_ReleaseObject = delegate of sexp -> sexp
+        type R_ReleaseObject = delegate of sexp -> unit
 
         [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
         type Rf_protect = delegate of sexp -> sexp
@@ -201,9 +201,13 @@ module NativeApi =
         [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
         type VECTOR_ELT = delegate of vec: nativeint * index: nativeint -> nativeint
 
+        [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
+        type SET_STRING_ELT = delegate of vec: sexp * index: nativeint * value: sexp -> unit
+
         type ListApi = {
             setVectorElement: SET_VECTOR_ELT
             getVectorElement: VECTOR_ELT
+            setStringElement: SET_STRING_ELT
         }
 
     [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
@@ -213,7 +217,7 @@ module NativeApi =
     type R_FindNamespace = delegate of sexp -> sexp
 
     [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
-    type Rf_translateCharUTF8 = delegate of sexp -> sexp
+    type Rf_translateCharUTF8 = delegate of sexp -> IntPtr
 
     [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
     type R_getVar = delegate of sexp * sexp * int -> sexp
@@ -222,7 +226,7 @@ module NativeApi =
     type R_getVarEx = delegate of sexp * sexp * int * sexp -> sexp
 
     [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
-    type Rf_defineVar = delegate of sexp * sexp * sexp -> sexp
+    type Rf_defineVar = delegate of sexp * sexp * sexp -> unit
 
     [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
     type Rf_length = delegate of sexp -> int
@@ -254,7 +258,7 @@ module NativeApi =
     type Rf_endEmbeddedR = delegate of int -> unit
 
     [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
-    type Rf_dataptr = delegate of nativeint -> nativeint
+    type Rf_dataptr = delegate of sexp -> IntPtr
 
     [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
     type Rf_PrintValue = delegate of nativeint -> unit
@@ -334,7 +338,7 @@ module NativeApi =
           naString: sexp }
 
     and PointerAccess =
-        { integerPointer: sexp -> sexp // INTEGER(x)
+        { integerPointer: sexp -> IntPtr // INTEGER(x)
           realPointer: sexp -> sexp // REAL(x)
           logicalPointer: sexp -> sexp // LOGICAL(x)
           stringPointer: sexp -> sexp // STRING_PTR(x)
@@ -400,6 +404,7 @@ module NativeApi =
                 list =
                     { setVectorElement = get "SET_VECTOR_ELT"
                       getVectorElement = get "VECTOR_ELT"
+                      setStringElement = get "SET_STRING_ELT"
                     }
                 typeof =
                     { getType = Custom.rbridge_typeof

@@ -1,27 +1,9 @@
 namespace RBridge
 
-open System
 open System.Runtime.InteropServices
 
-
-type SymbolicExpression =
-    private { Ptr: nativeint; EngineId: Guid; Unprotect: unit -> unit }
-
-    with
-        member this.Handle = this.Ptr
-        
-        static member OfSexp (engine: RInterop.RInstance) sexp =
-            let slot = engine.protect sexp
-            let unprotect = fun () -> engine.unprotect slot
-            { Ptr = sexp; EngineId = engine.engineId; Unprotect = unprotect }
-
-        interface IDisposable with
-            member this.Dispose() = this.Unprotect ()
-
-        override this.Finalize() = this.Unprotect ()
-
-
 /// Functions for working with R symbolic expressions.
+[<CompilationRepresentation(CompilationRepresentationFlags.ModuleSuffix)>]
 module SymbolicExpression =
 
     type SexpType =
@@ -147,12 +129,12 @@ module SymbolicExpression =
         let sym = NativeApi.install name |> engine.invoke
 
         let attrPtr =
-            NativeApi.getAttribute sexp.Ptr sym |> engine.invoke
+            NativeApi.getAttribute sexp.Ptr sym.Handle |> engine.invoke
 
-        if attrPtr = engine.invoke(fun e -> e.Api.nilValue) then
+        if attrPtr.Handle = engine.invoke(fun e -> e.Api.nilValue).Handle then
             None
         else
-            Some <| SymbolicExpression.OfSexp engine attrPtr
+            Some attrPtr
 
     let setAttribute
         (engine: RInterop.RInstance)
@@ -162,7 +144,7 @@ module SymbolicExpression =
         : unit =
 
         let sym = NativeApi.install name |> engine.invoke
-        NativeApi.setAttribute sexp.Ptr sym value.Ptr |> engine.invokeUnit
+        NativeApi.setAttribute sexp.Ptr sym.Handle value.Ptr |> engine.invokeUnit
 
     let print (engine: RInterop.RInstance) (sexp: SymbolicExpression) =
         engine.invokeUnit(NativeApi.printVal sexp.Ptr)
@@ -175,7 +157,7 @@ module SymbolicExpression =
         match getType engine sexp with
         | LogicalVector ->
             let ptr =
-                engine.invoke(fun e -> e.Api.pointers.logicalPointer sexp.Ptr)
+                engine.invokeIntPtr(fun e -> e.Api.pointers.logicalPointer sexp.Ptr)
 
             let value =
                 Marshal.ReadInt32(ptr, index * sizeof<int>)
@@ -183,13 +165,13 @@ module SymbolicExpression =
             let out =
                 engine.invoke(fun e -> e.Api.allocVector.Invoke(typeAsInt LogicalVector, 1))
 
-            let outPtr = engine.invoke(fun e -> e.Api.pointers.logicalPointer out)
+            let outPtr = engine.invokeIntPtr(fun e -> e.Api.pointers.logicalPointer out.Handle)
             Marshal.WriteInt32(outPtr, 0, value)
-            SymbolicExpression.OfSexp engine out
+            out
 
         | IntegerVector ->
             let ptr =
-                engine.invoke(fun e -> e.Api.pointers.integerPointer sexp.Ptr)
+                engine.invokeIntPtr(fun e -> e.Api.pointers.integerPointer sexp.Ptr)
 
             let value =
                 Marshal.ReadInt32(ptr, index * sizeof<int>)
@@ -197,12 +179,12 @@ module SymbolicExpression =
             let out =
                 NativeApi.allocVector (typeAsInt IntegerVector) 1 |> engine.invoke
 
-            let outPtr = engine.invoke(fun e -> e.Api.pointers.integerPointer out)
+            let outPtr = engine.invokeIntPtr(fun e -> e.Api.pointers.integerPointer out.Handle)
             Marshal.WriteInt32(outPtr, 0, value)
-            SymbolicExpression.OfSexp engine out
+            out
 
         | RealVector ->
-            let ptr = engine.invoke(fun e -> e.Api.pointers.realPointer sexp.Ptr)
+            let ptr = engine.invokeIntPtr(fun e -> e.Api.pointers.realPointer sexp.Ptr)
 
             let bits =
                 Marshal.ReadInt64(ptr, index * sizeof<int64>)
@@ -213,47 +195,43 @@ module SymbolicExpression =
             let out =
                 engine.invoke(fun e -> e.Api.allocVector.Invoke(typeAsInt RealVector, 1))
 
-            let outPtr = engine.invoke(fun e -> e.Api.pointers.realPointer out)
+            let outPtr = engine.invokeIntPtr(fun e -> e.Api.pointers.realPointer out.Handle)
             Marshal.WriteInt64(outPtr, 0, System.BitConverter.DoubleToInt64Bits value)
-            SymbolicExpression.OfSexp engine out
+            out
 
         | ComplexVector ->
-            let ptr = engine.invoke(fun e -> e.Api.pointers.realPointer sexp.Ptr) // complexPointer would be nicer, but realPointer works
+            let ptr = engine.invokeIntPtr(fun e -> e.Api.pointers.realPointer sexp.Ptr) // complexPointer would be nicer, but realPointer works
             let realBits = Marshal.ReadInt64(ptr, index * 16)
             let imagBits = Marshal.ReadInt64(ptr, index * 16 + 8)
 
             let out =
                 engine.invoke(fun e -> e.Api.allocVector.Invoke(typeAsInt ComplexVector, 1))
 
-            let outPtr = engine.invoke(fun e -> e.Api.pointers.realPointer out)
+            let outPtr = engine.invokeIntPtr(fun e -> e.Api.pointers.realPointer out.Handle)
             Marshal.WriteInt64(outPtr, 0, realBits)
             Marshal.WriteInt64(outPtr, 8, imagBits)
-            SymbolicExpression.OfSexp engine out
+            out
 
         | CharacterVector ->
             let ptr =
-                engine.invoke(fun e -> e.Api.pointers.stringPointer sexp.Ptr)
+                engine.invokeIntPtr(fun e -> e.Api.pointers.stringPointer sexp.Ptr)
             Marshal.ReadIntPtr(ptr, index * System.IntPtr.Size)
-            |> SymbolicExpression.OfSexp engine
+            |> SymbolicExpression.Create engine.engineId engine.protect engine.unprotect
 
         | RawVector ->
-            let ptr = engine.invoke(fun e -> e.Api.pointers.charPointer sexp.Ptr)
+            let ptr = engine.invokeIntPtr(fun e -> e.Api.pointers.charPointer sexp.Ptr)
             let value = Marshal.ReadByte(ptr, index)
 
             let out =
                 engine.invoke(fun e -> e.Api.allocVector.Invoke(typeAsInt RawVector, 1))
 
-            let outPtr = engine.invoke(fun e -> e.Api.pointers.charPointer out)
+            let outPtr = engine.invokeIntPtr(fun e -> e.Api.pointers.charPointer out.Handle)
             Marshal.WriteByte(outPtr, 0, value)
-            SymbolicExpression.OfSexp engine out
+            out
 
         // Expression vector:
         | List ->
-            let ptr =
-                engine.invoke(fun e -> e.Api.pointers.vectorPointer sexp.Ptr)
-
-            Marshal.ReadIntPtr(ptr, index * System.IntPtr.Size)
-            |> SymbolicExpression.OfSexp engine
+            engine.invoke(fun e -> e.Api.list.getVectorElement.Invoke(sexp.Handle, index))
 
         | s -> failwithf "Could not get vector element of type: %A" s
 
@@ -269,10 +247,10 @@ module SymbolicExpression =
         // Logical vector
         | LogicalVector ->
             let ptr =
-                engine.invoke(fun e -> e.Api.pointers.logicalPointer vector.Ptr)
+                engine.invokeIntPtr(fun e -> e.Api.pointers.logicalPointer vector.Ptr)
 
             let vptr =
-                engine.invoke(fun e -> e.Api.pointers.logicalPointer value.Ptr)
+                engine.invokeIntPtr(fun e -> e.Api.pointers.logicalPointer value.Ptr)
 
             let v = Marshal.ReadInt32(vptr, 0)
             Marshal.WriteInt32(ptr, index * sizeof<int>, v)
@@ -280,10 +258,10 @@ module SymbolicExpression =
         // Integer vector
         | IntegerVector ->
             let ptr =
-                engine.invoke(fun e -> e.Api.pointers.integerPointer vector.Ptr)
+                engine.invokeIntPtr(fun e -> e.Api.pointers.integerPointer vector.Ptr)
 
             let vptr =
-                engine.invoke(fun e -> e.Api.pointers.integerPointer value.Ptr)
+                engine.invokeIntPtr(fun e -> e.Api.pointers.integerPointer value.Ptr)
 
             let v = Marshal.ReadInt32(vptr, 0)
             Marshal.WriteInt32(ptr, index * sizeof<int>, v)
@@ -291,10 +269,10 @@ module SymbolicExpression =
         // Real vector
         | RealVector ->
             let ptr =
-                engine.invoke(fun e -> e.Api.pointers.realPointer vector.Ptr)
+                engine.invokeIntPtr(fun e -> e.Api.pointers.realPointer vector.Ptr)
 
             let vptr =
-                engine.invoke(fun e -> e.Api.pointers.realPointer value.Ptr)
+                engine.invokeIntPtr(fun e -> e.Api.pointers.realPointer value.Ptr)
 
             let bits = Marshal.ReadInt64(vptr, 0)
             Marshal.WriteInt64(ptr, index * sizeof<int64>, bits)
@@ -302,10 +280,10 @@ module SymbolicExpression =
         // Complex vector
         | ComplexVector ->
             let ptr =
-                engine.invoke(fun e -> e.Api.pointers.realPointer vector.Ptr)
+                engine.invokeIntPtr(fun e -> e.Api.pointers.realPointer vector.Ptr)
 
             let vptr =
-                engine.invoke(fun e -> e.Api.pointers.realPointer value.Ptr)
+                engine.invokeIntPtr(fun e -> e.Api.pointers.realPointer value.Ptr)
 
             let realBits = Marshal.ReadInt64(vptr, 0)
             let imagBits = Marshal.ReadInt64(vptr, 8)
@@ -314,27 +292,24 @@ module SymbolicExpression =
 
         // Character vector (STRSXP)
         | CharacterVector ->
-            let ptr =
-                engine.invoke(fun e -> e.Api.pointers.stringPointer vector.Ptr)
-            // value.ptr is a CHARSXP
-            Marshal.WriteIntPtr(ptr, index * System.IntPtr.Size, value.Ptr)
+            engine.invokeUnit(fun e ->
+                e.Api.list.setStringElement.Invoke(vector.Handle, index, value.Handle)
+            )
 
         // Raw vector
         | RawVector ->
             let ptr =
-                engine.invoke(fun e -> e.Api.pointers.charPointer vector.Ptr)
+                engine.invokeIntPtr(fun e -> e.Api.pointers.charPointer vector.Ptr)
 
             let vptr =
-                engine.invoke(fun e -> e.Api.pointers.charPointer value.Ptr)
+                engine.invokeIntPtr(fun e -> e.Api.pointers.charPointer value.Ptr)
 
             let b = Marshal.ReadByte(vptr, 0)
             Marshal.WriteByte(ptr, index, b)
 
         // VECSXP / EXPRSXP
         | List ->
-            let ptr =
-                engine.invoke(fun e -> e.Api.pointers.vectorPointer vector.Ptr)
-
-            Marshal.WriteIntPtr(ptr, index * System.IntPtr.Size, value.Ptr)
+            engine.invoke(fun e -> e.Api.list.setVectorElement.Invoke(vector.Handle, index, value.Handle))
+            |> ignore
 
         | t -> failwithf "Cannot set element of type: %A" t

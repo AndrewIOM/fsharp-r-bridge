@@ -31,11 +31,11 @@ module MemoryPool =
         }
 
     let private setVecElement (engine: NativeApi.REngine) (vec:nativeint) index (value:nativeint) =
-        engine.Api.list.setVectorElement.Invoke(vec, index, value)
+        engine.Api.list.setVectorElement.Invoke(vec, nativeint index, value)
         |> ignore
 
     let private getVecElement (engine: NativeApi.REngine) (vec:nativeint) i =
-        engine.Api.list.getVectorElement.Invoke(vec, i)
+        engine.Api.list.getVectorElement.Invoke(vec, nativeint i)
 
     /// Remove protections for any unused objects, and add
     /// them back into the available slot list.
@@ -69,6 +69,7 @@ module MemoryPool =
         finally NativeApi.unprotect 1 engine
 
     let protectSexp (sexp:nativeint) (engine: NativeApi.REngine) (pool:MemoryPool) =
+        if sexp < 4096n then failwithf "Attempted to protect a non-sexp, which R does not allow: %An" sexp
         NativeApi.protect sexp engine |> ignore
         try
             purge engine pool

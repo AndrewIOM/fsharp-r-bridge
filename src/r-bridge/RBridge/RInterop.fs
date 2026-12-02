@@ -5,6 +5,21 @@ open System.Threading
 open System.Threading.Tasks
 open System.Collections.Concurrent
 
+type SymbolicExpression =
+    private { Ptr: nativeint; EngineId: Guid; Unprotect: unit -> unit }
+
+    with
+        member this.Handle = this.Ptr
+        
+        static member Create engineId protectFn unprotectFn sexp =
+            let slot: int = protectFn sexp
+            let unprotect = fun () -> unprotectFn slot
+            { Ptr = sexp; EngineId = engineId; Unprotect = unprotect }
+
+        interface IDisposable with
+            member this.Dispose() = this.Unprotect ()
+
+
 /// A module that represnts the interop layer with the R API.
 module RInterop =
 
@@ -101,7 +116,7 @@ module RInterop =
         { engineId: Guid
           protect : nativeint -> int
           unprotect : int -> unit
-          invoke : (NativeApi.REngine -> nativeint) -> nativeint
+          invoke : (NativeApi.REngine -> nativeint) -> SymbolicExpression
           invokeUnit : (NativeApi.REngine -> unit) -> unit
           invokeInt : (NativeApi.REngine -> int) -> int
           invokeFloat : (NativeApi.REngine -> float) -> float
@@ -109,7 +124,7 @@ module RInterop =
           shutdown : unit -> unit }
 
     type RCommand =
-        | Invoke      of (NativeApi.REngine -> nativeint) * TaskCompletionSource<nativeint>
+        | Invoke      of (NativeApi.REngine -> nativeint) * TaskCompletionSource<SymbolicExpression>
         | InvokeU     of (NativeApi.REngine -> unit)      * TaskCompletionSource<unit>
         | InvokeI     of (NativeApi.REngine -> int)       * TaskCompletionSource<int>
         | InvokeF     of (NativeApi.REngine -> float)     * TaskCompletionSource<float>
@@ -117,7 +132,7 @@ module RInterop =
         | Protect     of nativeint                        * TaskCompletionSource<int>
         | Shutdown    of TaskCompletionSource<unit>
 
-    let startR (rLocation: EngineHost.RLocation) (logger: Logging.Logger) : BlockingCollection<RCommand> * (int -> unit) =
+    let startR engineId (rLocation: EngineHost.RLocation) (logger: Logging.Logger) : BlockingCollection<RCommand> * (int -> unit) =
 
         let queue = new BlockingCollection<RCommand>()
         let readyTcs = TaskCompletionSource<int -> unit> TaskCreationOptions.RunContinuationsAsynchronously
@@ -140,7 +155,13 @@ module RInterop =
                     | Invoke(work, tcs) ->
                         try
                             let res = work engine
-                            tcs.SetResult res
+                            let expr =
+                                SymbolicExpression.Create
+                                    engineId
+                                    (fun s -> MemoryPool.protectSexp s engine memoryPool)
+                                    (fun s -> MemoryPool.unprotectSexp s memoryPool)
+                                    res
+                            tcs.SetResult expr
                         with ex ->
                             logger.debug ex.Message
                             tcs.SetException ex
@@ -197,9 +218,9 @@ module RInterop =
         let unprotect = readyTcs.Task.Result
         queue, unprotect
 
-    let mkInstance (queue: BlockingCollection<RCommand>) (unprotectFn:int->unit) : RInstance =
+    let mkInstance engineId (queue: BlockingCollection<RCommand>) (unprotectFn:int->unit) : RInstance =
         let invoke work =
-            let tcs = TaskCompletionSource<nativeint>()
+            let tcs = TaskCompletionSource<SymbolicExpression>()
             queue.Add(Invoke(work, tcs))
             tcs.Task.Result
 
@@ -233,7 +254,7 @@ module RInterop =
             queue.Add(Protect(work, tcs))
             tcs.Task.Result
             
-        { engineId    = Guid.NewGuid()
+        { engineId    = engineId
           protect     = protect
           unprotect   = unprotectFn
           invoke      = invoke
@@ -248,8 +269,9 @@ module RInterop =
     /// If a location is not specified, will look for
     /// system R.
     let initialiseAt rLocation logger =
-        let queue, unprotectFn = startR rLocation logger
-        mkInstance queue unprotectFn
+        let engineId = Guid.NewGuid()
+        let queue, unprotectFn = startR engineId rLocation logger
+        mkInstance engineId queue unprotectFn
         
     let initialise (logger: Logging.Logger) =
         let loc = EngineHost.findSystemR ()

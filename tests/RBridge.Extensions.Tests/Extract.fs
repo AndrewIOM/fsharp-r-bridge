@@ -7,6 +7,7 @@ open SExpTests
 
 let dateTimeTrip timezone =
     let globalEnv = Environment.globalEnv engine.Value
+    let x = Evaluate.tryEval (sprintf "as.POSIXct('2000-03-12 15:30:45', tz='%s')" timezone) globalEnv engine.Value
     let d = Expect.wantOk (Evaluate.tryEval (sprintf "as.POSIXct('2000-03-12 15:30:45', tz='%s')" timezone) globalEnv engine.Value) "Could not make date in R"
     let extr = Extract.extractDateTimeArray engine.Value d
     let expectedNet =
