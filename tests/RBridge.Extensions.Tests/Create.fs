@@ -34,13 +34,13 @@ let create =
 
           testProperty "Integer vector"
           <| fun (ints: int option array) ->
-              let v = Create.intVector engine.Value ints
+              use v = Create.intVector engine.Value ints
               let roundTrip = Extract.extractIntArray engine.Value v
               Expect.sequenceEqual roundTrip ints "integer list was changed in R"
 
           testProperty "Real vector"
           <| fun (ints: float option array) ->
-              let v = Create.realVector engine.Value ints
+              use v = Create.realVector engine.Value ints
               let roundTrip = Extract.extractFloatArray engine.Value v
 
               Expect.sequenceEqual
@@ -50,13 +50,13 @@ let create =
 
           testCase "Infinity and negative infinity round-trip" <| fun _ ->
             let v = [ Some infinity; Some -infinity]
-            let v2 = Create.realVector engine.Value v
+            use v2 = Create.realVector engine.Value v
             let roundTrip = Extract.extractFloatArray engine.Value v2
             Expect.sequenceEqual roundTrip v "Inf values were transformed"
 
           testProperty "Logical vector"
           <| fun (bools: bool option array) ->
-              let v = Create.logicalVector engine.Value bools
+              use v = Create.logicalVector engine.Value bools
 
               let roundTrip =
                   Extract.extractLogicalArray engine.Value v
@@ -73,7 +73,7 @@ let create =
           testProperty "Date-time vector"
           <| fun secondsSince1970 ->
             let dates = secondsSince1970 |> Array.map (Option.map(fun d -> RDateTime.fromSeconds d None))
-            let v = Create.dateTimeVector engine.Value dates
+            use v = Create.dateTimeVector engine.Value dates
             let roundTrip = Extract.extractDateTimeArray engine.Value v
             Expect.sequenceEqual
                 (dates |> Array.filter(fun d -> match d with | Some d -> not <| System.Double.IsNaN d.SecondsSinceEpoch | None -> true))
@@ -93,7 +93,7 @@ let stress =
               let mutable ok = true
 
               for i in 1 .. 10000 do
-                  let v =
+                  use v =
                       Create.stringVector engine.Value [| Some "a"; Some "b"; Some "c" |]
 
                   let t =
@@ -115,7 +115,7 @@ let stress =
               let mutable ok = true
 
               for i in 1 .. 100000 do
-                  let ptr =
+                  use ptr =
                       engine.Value.invoke(fun e -> e.Api.symbol.mkChar.Invoke "x")
 
                   let t = Extract.extractChar engine.Value ptr

@@ -25,7 +25,7 @@ module Extract =
 
 
     let extractSymbol (engine: RInterop.RInstance) (sexp: SymbolicExpression) : string =
-        let charsPtr = engine.invoke (fun e -> e.Api.symbol.getPrintName sexp.Handle)
+        use charsPtr = engine.invoke (fun e -> e.Api.symbol.getPrintName sexp.Handle)
         let utf8Ptr = engine.invokeIntPtr (fun e -> e.Api.translateUtf8.Invoke charsPtr.Handle)
         Marshal.PtrToStringUTF8 utf8Ptr
 

@@ -89,13 +89,13 @@ module Create =
         
         let vec = realVector engine seconds
         let classes = [ Some "POSIXct"; Some "POSIXt" ]
-        let classVec = stringVector engine classes
-        let cls = NativeApi.install "class" |> engine.invoke
+        use classVec = stringVector engine classes
+        use cls = NativeApi.install "class" |> engine.invoke
         NativeApi.setAttribute vec.Handle cls.Handle classVec.Handle |> engine.invokeUnit
         match timezone with
         | Some tz ->
-            let tzVec = NativeApi.mkString tz |> engine.invoke
-            let tzSym = NativeApi.install "tzone" |> engine.invoke
+            use tzVec = NativeApi.mkString tz |> engine.invoke
+            use tzSym = NativeApi.install "tzone" |> engine.invoke
             NativeApi.setAttribute vec.Handle tzSym.Handle tzVec.Handle |> engine.invokeUnit
         | None -> ()
         vec

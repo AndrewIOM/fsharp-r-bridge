@@ -12,14 +12,14 @@ module PairList =
         match args with
         | [] -> NativeApi.nilValue |> engine.invoke
         | (name, value) :: rest ->
-            let tail = build engine rest
+            use tail = build engine rest
 
             let node =
                 engine.invoke(fun e -> e.Api.construct.cons.Invoke(value.Handle, tail.Handle))
 
             match name with
             | Some name ->
-                let sym = engine.invoke(fun e -> e.Api.symbol.install.Invoke name)
+                use sym = engine.invoke(fun e -> e.Api.symbol.install.Invoke name)
                 engine.invokeUnit(fun e -> e.Api.linkedLists.setTag node.Handle sym.Handle)
             | None ->
                 engine.invokeUnit(fun e -> e.Api.linkedLists.setTag node.Handle e.Api.nilValue)
@@ -31,7 +31,7 @@ module PairList =
         if sexp.Handle = engine.invoke(fun e -> e.Api.nilValue).Handle then
             []
         else
-            let tag = engine.invoke(fun e -> e.Api.linkedLists.getTag sexp.Handle)
+            use tag = engine.invoke(fun e -> e.Api.linkedLists.getTag sexp.Handle)
             let nameOpt =
                 match tag with
                 | t when t.Handle = engine.invoke(fun e -> e.Api.nilValue).Handle -> None
@@ -90,7 +90,7 @@ module Evaluate =
         if errExpr.Handle = 0n then "R evaluation error (no error provided)"
         else
             let t = SymbolicExpression.getType engine errExpr
-            let msgExpr = Lists.getListItemByName engine "message" errExpr
+            use msgExpr = Lists.getListItemByName engine "message" errExpr
             match getType engine msgExpr with
             | CharacterVector ->
                 Extract.extractStringArray engine msgExpr
@@ -111,11 +111,11 @@ module Evaluate =
     /// Evaluate raw R code in the R engine. The code must contain
     /// only a single expression, not multiple expressions.
     let tryEval (code: string) (env: REnvironment) (engine: RInterop.RInstance) =
-        let strVec = Create.stringVector engine [| Some code |]
+        use strVec = Create.stringVector engine [| Some code |]
         let s = Extract.extractStringArray engine strVec
         let mutable status =
             NativeApi.Evaluate.ParseStatus.PARSE_NULL
-        let exprVec =
+        use exprVec =
             engine.invoke(fun e ->
                 e.Api.eval.parseVector.Invoke(strVec.Handle, -1, &status, NativeApi.nilValue e))
         if status <> NativeApi.Evaluate.ParseStatus.PARSE_OK then
@@ -124,7 +124,7 @@ module Evaluate =
             failwith "The code contained multiple expressions, when only one is permitted here."
         // Extract the first (and only) parsed expression from the VECSXP,
         // as a EXPRSXP:
-        let firstExpr =
+        use firstExpr =
             SymbolicExpression.getVectorElement engine exprVec 0
 
         match tryEval' firstExpr.Handle env.Pointer engine with
@@ -139,9 +139,9 @@ module Evaluate =
         (args: (string option * SymbolicExpression) list)
         (engine: RInterop.RInstance)
         : Result<SymbolicExpression, string> =
-        let pairlist = PairList.build engine args
+        use pairlist = PairList.build engine args
 
-        let callPtr =
+        use callPtr =
             engine.invoke(fun e -> e.Api.construct.allocLang.Invoke(List.length args + 1))
 
         engine.invokeUnit(fun e -> e.Api.linkedLists.setCar callPtr.Handle fn.Handle)
@@ -162,7 +162,7 @@ module Promise =
             if sexp.Handle = engine.invoke(fun e -> e.Api.missingArg).Handle then
                 failwith "Cannot force a missing argument"
 
-            let globalEnv = engine.invoke(fun e -> e.Api.globalEnv)
+            use globalEnv = engine.invoke(fun e -> e.Api.globalEnv)
             let forcedPtr =
                 Evaluate.tryEval' sexp.Handle globalEnv.Handle engine
                 |> Result.defaultWith (fun _ -> failwith "Could not force expression")
@@ -178,7 +178,7 @@ module Environment =
         REnvironment <| (NativeApi.globalEnv |> engine.invoke)
 
     let ofNamespace (engine: RInterop.RInstance) namespaceName =
-        let name =
+        use name =
             NativeApi.mkString namespaceName |> engine.invoke
 
         let nsPtr = engine.invoke(fun e -> e.Api.findNamespace.Invoke name.Handle)
@@ -208,9 +208,9 @@ module Environment =
     /// Returns an R promise (Some) if bound. To obtain the true value,
     /// force the promise.
     let tryGetValue (engine: RInterop.RInstance) (env: REnvironment) (name: string) =
-        let sym = NativeApi.install name |> engine.invoke
+        use sym = NativeApi.install name |> engine.invoke
 
-        let unboundVal = engine.invoke(fun e -> e.Api.unboundVal)
+        use unboundVal = engine.invoke(fun e -> e.Api.unboundVal)
         let valuePtr =
             NativeApi.getVarEx sym.Handle env.Pointer false unboundVal.Handle |> engine.invoke
 
@@ -286,7 +286,7 @@ module S4 =
                 | _ -> None)
 
     let tryGetSlot (engine: RInterop.RInstance) (sexp: SymbolicExpression) slotName =
-        let sym = NativeApi.install slotName |> engine.invoke
+        use sym = NativeApi.install slotName |> engine.invoke
 
         let ptr =
             NativeApi.getAttribute sexp.Handle sym.Handle |> engine.invoke
@@ -348,12 +348,12 @@ module Symbol =
         (env: REnvironment)
         (engine: RInterop.RInstance)
         : unit =
-        let sym = NativeApi.install name |> engine.invoke
+        use sym = NativeApi.install name |> engine.invoke
         NativeApi.defineVar sym.Handle 0n env.Pointer |> ignore
 
     /// Capture the value of a symbol.
     let getSymbol (name: string) (env: REnvironment) (engine: RInterop.RInstance) : SymbolicExpression option =
-        let sym = NativeApi.install name |> engine.invoke
+        use sym = NativeApi.install name |> engine.invoke
 
         let v =
             NativeApi.getVar sym.Handle env.Pointer |> engine.invoke
@@ -395,7 +395,7 @@ module Closures =
         match SymbolicExpression.getType engine closure with
         | SymbolicExpression.Closure ->
 
-            let formals = engine.invoke(fun e -> e.Api.closures.getFormals.Invoke closure.Handle)
+            use formals = engine.invoke(fun e -> e.Api.closures.getFormals.Invoke closure.Handle)
             if formals.Handle = engine.invoke(fun e -> e.Api.nilValue).Handle
             then None
             else

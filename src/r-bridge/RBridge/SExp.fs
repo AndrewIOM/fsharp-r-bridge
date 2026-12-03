@@ -126,7 +126,7 @@ module SymbolicExpression =
         (name: string)
         (engine: RInterop.RInstance)
         : SymbolicExpression option =
-        let sym = NativeApi.install name |> engine.invoke
+        use sym = NativeApi.install name |> engine.invoke
 
         let attrPtr =
             NativeApi.getAttribute sexp.Ptr sym.Handle |> engine.invoke
@@ -143,7 +143,7 @@ module SymbolicExpression =
         (value: SymbolicExpression)
         : unit =
 
-        let sym = NativeApi.install name |> engine.invoke
+        use sym = NativeApi.install name |> engine.invoke
         NativeApi.setAttribute sexp.Ptr sym.Handle value.Ptr |> engine.invokeUnit
 
     let print (engine: RInterop.RInstance) (sexp: SymbolicExpression) =

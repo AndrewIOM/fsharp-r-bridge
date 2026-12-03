@@ -40,7 +40,7 @@ let environmentTests =
 
               Expect.equal t SymbolicExpression.Environment "getNamespace('base') should return an environment"
 
-              let mtCars =
+              use mtCars =
                 Environment.tryGetValue engine.Value dsEnv "mtcars"
                 |> fun m -> Expect.wantSome m "Could not find mtcars"
               
@@ -74,7 +74,7 @@ let environmentTests =
 
           testCase "ofSExp rejects non-environments"
           <| fun _ ->
-              let str =
+              use str =
                   Create.stringVector engine.Value [ Some "hello" ]
 
               match Environment.ofSExp engine.Value str with
@@ -84,9 +84,9 @@ let environmentTests =
           testProperty "Lookup of bound symbol always returns Some"
           <| fun value ->
               let env = Environment.createEmpty engine.Value
-              let eSym = NativeApi.install "env" |> engine.Value.invoke
+              use eSym = NativeApi.install "env" |> engine.Value.invoke
 
-              let globEnv = engine.Value.invoke(fun e -> e.Api.globalEnv)
+              use globEnv = engine.Value.invoke(fun e -> e.Api.globalEnv)
               NativeApi.defineVar eSym.Handle env.Pointer globEnv.Handle |> engine.Value.invokeUnit
               |> ignore
 
