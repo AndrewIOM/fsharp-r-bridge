@@ -14,10 +14,9 @@ let environmentTests =
           testCase "globalEnv is an environment"
           <| fun _ ->
               let env = Environment.globalEnv engine.Value
-              let sexp = { ptr = env.Pointer }
 
               let t =
-                  SymbolicExpression.getType engine.Value sexp
+                  SymbolicExpression.getType engine.Value env.Sexp
 
               Expect.equal t SymbolicExpression.Environment "globalEnv should be an environment"
 
@@ -26,10 +25,8 @@ let environmentTests =
               let baseNs =
                   Environment.ofNamespace engine.Value "base"
 
-              let sexp = { ptr = baseNs.Pointer }
-
               let t =
-                  SymbolicExpression.getType engine.Value sexp
+                  SymbolicExpression.getType engine.Value baseNs.Sexp
 
               Expect.equal t SymbolicExpression.Environment "getNamespace('base') should return an environment"
 
@@ -38,14 +35,12 @@ let environmentTests =
               let dsEnv =
                   Environment.ofPackage engine.Value "datasets"
 
-              let sexp = { ptr = dsEnv.Pointer }
-
               let t =
-                  SymbolicExpression.getType engine.Value sexp
+                  SymbolicExpression.getType engine.Value dsEnv.Sexp
 
               Expect.equal t SymbolicExpression.Environment "getNamespace('base') should return an environment"
 
-              let mtCars =
+              use mtCars =
                 Environment.tryGetValue engine.Value dsEnv "mtcars"
                 |> fun m -> Expect.wantSome m "Could not find mtcars"
               
@@ -57,10 +52,9 @@ let environmentTests =
           testCase "createEmpty creates an environment"
           <| fun _ ->
               let env = Environment.createEmpty engine.Value
-              let sexp = { ptr = env.Pointer }
 
               let t =
-                  SymbolicExpression.getType engine.Value sexp
+                  SymbolicExpression.getType engine.Value env.Sexp
 
               Expect.equal t SymbolicExpression.Environment "new.env() should return an environment"
 
@@ -73,15 +67,14 @@ let environmentTests =
           testCase "ofSExp recognises environments"
           <| fun _ ->
               let env = Environment.globalEnv engine.Value
-              let sexp = { ptr = env.Pointer }
 
-              match Environment.ofSExp engine.Value sexp with
+              match Environment.ofSExp engine.Value env.Sexp with
               | Some _ -> () // OK
               | None -> failtest "ofSExp should return Some for environment"
 
           testCase "ofSExp rejects non-environments"
           <| fun _ ->
-              let str =
+              use str =
                   Create.stringVector engine.Value [ Some "hello" ]
 
               match Environment.ofSExp engine.Value str with
@@ -91,10 +84,10 @@ let environmentTests =
           testProperty "Lookup of bound symbol always returns Some"
           <| fun value ->
               let env = Environment.createEmpty engine.Value
-              let eSym = NativeApi.install "env" |> engine.Value.invoke
+              use eSym = NativeApi.install "env" |> engine.Value.invoke
 
-              let globEnv = engine.Value.invoke(fun e -> e.Api.globalEnv)
-              NativeApi.defineVar eSym env.Pointer globEnv |> engine.Value.invoke
+              use globEnv = engine.Value.invoke(fun e -> e.Api.globalEnv)
+              NativeApi.defineVar eSym.Handle env.Pointer globEnv.Handle |> engine.Value.invokeUnit
               |> ignore
 
               Evaluate.tryEval
@@ -121,7 +114,8 @@ let environmentTests =
                   true
               else
                   let emptyEnv = Environment.globalEnv engine.Value
-                  Environment.tryGetValue engine.Value emptyEnv sym = None
+                  let v = Environment.tryGetValue engine.Value emptyEnv sym
+                  v.IsNone
 
           ]
 

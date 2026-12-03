@@ -21,7 +21,7 @@ let exprTypes =
                     NativeApi.mkString "Hello string" e)
 
               let t =
-                  SymbolicExpression.getType engine.Value { ptr = str }
+                  SymbolicExpression.getType engine.Value str
 
               Expect.equal t SymbolicExpression.CharacterVector "String was not inferred as string by R"
 
@@ -30,10 +30,8 @@ let exprTypes =
               let ptr =
                   engine.Value.invoke(fun e -> e.Api.symbol.mkChar.Invoke "x")
 
-              let sexp = { ptr = ptr }
-
               let t =
-                  SymbolicExpression.getType engine.Value sexp
+                  SymbolicExpression.getType engine.Value ptr
 
               Expect.equal t SymbolicExpression.Char "mkChar should produce a CHARSXP"
 
@@ -42,10 +40,8 @@ let exprTypes =
               let ptr =
                   engine.Value.invoke(fun e -> e.Api.allocVector.Invoke(SymbolicExpression.typeAsInt SymbolicExpression.IntegerVector, 5))
 
-              let sexp = { ptr = ptr }
-
               let t =
-                  SymbolicExpression.getType engine.Value sexp
+                  SymbolicExpression.getType engine.Value ptr
 
               Expect.equal t SymbolicExpression.IntegerVector "allocVector(INTSXP) should produce INTSXP"
 
@@ -54,10 +50,8 @@ let exprTypes =
               let ptr =
                   engine.Value.invoke(fun e -> e.Api.allocVector.Invoke(SymbolicExpression.typeAsInt SymbolicExpression.RealVector, 3))
 
-              let sexp = { ptr = ptr }
-
               let t =
-                  SymbolicExpression.getType engine.Value sexp
+                  SymbolicExpression.getType engine.Value ptr
 
               Expect.equal t SymbolicExpression.RealVector "allocVector(REALSXP) should produce REALSXP"
 
@@ -69,12 +63,10 @@ let exprTypes =
               let cdr = engine.Value.invoke(fun e -> e.Api.nilValue)
 
               let ptr =
-                  engine.Value.invoke(fun e -> e.Api.construct.cons.Invoke(car, cdr))
-
-              let sexp = { ptr = ptr }
+                  engine.Value.invoke(fun e -> e.Api.construct.cons.Invoke(car.Handle, cdr.Handle))
 
               let t =
-                  SymbolicExpression.getType engine.Value sexp
+                  SymbolicExpression.getType engine.Value ptr
 
               Expect.equal t SymbolicExpression.Pairlist "cons() should produce LISTSXP"
 
@@ -84,12 +76,10 @@ let exprTypes =
                   engine.Value.invoke(fun e -> e.Api.symbol.install.Invoke "+")
 
               let ptr =
-                  engine.Value.invoke(fun e -> e.Api.construct.lang1.Invoke sym)
-
-              let sexp = { ptr = ptr }
+                  engine.Value.invoke(fun e -> e.Api.construct.lang1.Invoke sym.Handle)
 
               let t =
-                  SymbolicExpression.getType engine.Value sexp
+                  SymbolicExpression.getType engine.Value ptr
 
               Expect.equal t SymbolicExpression.Language "lang1 should produce LANGSXP"
 

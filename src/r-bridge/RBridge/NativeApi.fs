@@ -69,13 +69,21 @@ module NativeApi =
     module Memory =
 
         [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
+        type R_PreserveObject = delegate of sexp -> unit
+
+        [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
+        type R_ReleaseObject = delegate of sexp -> unit
+
+        [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
         type Rf_protect = delegate of sexp -> sexp
 
         [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
         type Rf_unprotect = delegate of int -> unit
 
         type MemoryApi =
-            { protect: Rf_protect
+            { preserveObj: R_PreserveObject
+              releaseObj: R_ReleaseObject
+              protect: Rf_protect
               unprotect: Rf_unprotect }
 
     module Symbols =
@@ -185,6 +193,23 @@ module NativeApi =
             getFormals: R_ClosureFormals
         }
 
+    module List =
+
+        [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
+        type SET_VECTOR_ELT = delegate of vec: nativeint * index: nativeint * value: nativeint -> nativeint
+
+        [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
+        type VECTOR_ELT = delegate of vec: nativeint * index: nativeint -> nativeint
+
+        [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
+        type SET_STRING_ELT = delegate of vec: sexp * index: nativeint * value: sexp -> unit
+
+        type ListApi = {
+            setVectorElement: SET_VECTOR_ELT
+            getVectorElement: VECTOR_ELT
+            setStringElement: SET_STRING_ELT
+        }
+
     [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
     type R_MissingArg = delegate of sexp -> sexp
 
@@ -192,7 +217,7 @@ module NativeApi =
     type R_FindNamespace = delegate of sexp -> sexp
 
     [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
-    type Rf_translateCharUTF8 = delegate of sexp -> sexp
+    type Rf_translateCharUTF8 = delegate of sexp -> IntPtr
 
     [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
     type R_getVar = delegate of sexp * sexp * int -> sexp
@@ -201,7 +226,7 @@ module NativeApi =
     type R_getVarEx = delegate of sexp * sexp * int * sexp -> sexp
 
     [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
-    type Rf_defineVar = delegate of sexp * sexp * sexp -> sexp
+    type Rf_defineVar = delegate of sexp * sexp * sexp -> unit
 
     [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
     type Rf_length = delegate of sexp -> int
@@ -233,7 +258,7 @@ module NativeApi =
     type Rf_endEmbeddedR = delegate of int -> unit
 
     [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
-    type Rf_dataptr = delegate of nativeint -> nativeint
+    type Rf_dataptr = delegate of sexp -> IntPtr
 
     [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
     type Rf_PrintValue = delegate of nativeint -> unit
@@ -281,6 +306,7 @@ module NativeApi =
         { construct: Construction.ConstructionApi
           eval: Evaluate.EvaluateApi
           memory: Memory.MemoryApi
+          list: List.ListApi
           symbol: Symbols.SymbolApi
           attribute: Attributes.AttributeApi
           typeof: Types.TypesApi
@@ -312,7 +338,7 @@ module NativeApi =
           naString: sexp }
 
     and PointerAccess =
-        { integerPointer: sexp -> sexp // INTEGER(x)
+        { integerPointer: sexp -> IntPtr // INTEGER(x)
           realPointer: sexp -> sexp // REAL(x)
           logicalPointer: sexp -> sexp // LOGICAL(x)
           stringPointer: sexp -> sexp // STRING_PTR(x)
@@ -363,7 +389,9 @@ module NativeApi =
                     { tryEval = get "R_tryEvalSilent"
                       parseVector = get "R_ParseVector" }
                 memory =
-                    { protect = get "Rf_protect"
+                    { preserveObj = get "R_PreserveObject"
+                      releaseObj = get "R_ReleaseObject"
+                      protect = get "Rf_protect"
                       unprotect = get "Rf_unprotect" }
                 symbol =
                     { install = get "Rf_install"
@@ -373,6 +401,11 @@ module NativeApi =
                 attribute =
                     { getAttrib = get "Rf_getAttrib"
                       setAttrib = get "Rf_setAttrib" }
+                list =
+                    { setVectorElement = get "SET_VECTOR_ELT"
+                      getVectorElement = get "VECTOR_ELT"
+                      setStringElement = get "SET_STRING_ELT"
+                    }
                 typeof =
                     { getType = Custom.rbridge_typeof
                       isNull = get "Rf_isNull"
@@ -582,10 +615,11 @@ module NativeApi =
     let startEmbeddedR argv =
         fun running ->
             let init =  withArgv argv running.Api.initR.Invoke
-            if init <> 0 then failwith "Could not initialise R."
-            Marshal.WriteInt64(running.CStackLimit, -1L)
-            Marshal.WriteInt32(running.SignalHandlers, 0)
-            running.Api.setupMainLoop.Invoke()
+            if init <> 0 then Error "Could not initialise R."
+            else
+                Marshal.WriteInt64(running.CStackLimit, -1L)
+                Marshal.WriteInt32(running.SignalHandlers, 0)
+                running.Api.setupMainLoop.Invoke() |> Ok
 
     let endEmbeddedR status =
         fun running -> running.Api.endEmbeddedR.Invoke(status)

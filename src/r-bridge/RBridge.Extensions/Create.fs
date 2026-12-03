@@ -14,18 +14,16 @@ module NAs =
 module Create =
 
     let stringVector (engine: RInterop.RInstance) (strings: string option seq) : SymbolicExpression =
-        let vec =
-            engine.invoke(fun e -> e.Api.allocVector.Invoke(typeAsInt CharacterVector, Seq.length strings))
-
+        let vec = engine.invoke(fun e -> e.Api.allocVector.Invoke(typeAsInt CharacterVector, Seq.length strings))
         for i = 0 to Seq.length strings - 1 do
-            let charPtr =
+            use char =
                 match Seq.item i strings with
                 | Some s -> engine.invoke(fun e -> e.Api.symbol.mkChar.Invoke s)
                 | None -> engine.invoke(fun e -> e.Api.naString)
 
-            SymbolicExpression.setVectorElement engine { ptr = vec } i { ptr = charPtr }
+            SymbolicExpression.setVectorElement engine vec i char
 
-        { ptr = vec }
+        vec
 
     /// Create an integer vector in R, where F# None values correspond
     /// to R's internal representation of NA.
@@ -34,7 +32,7 @@ module Create =
         let n = Array.length xs
         let vec = engine.invoke(fun e -> e.Api.allocVector.Invoke(typeAsInt IntegerVector, n))
 
-        let ptr = engine.invoke(fun e -> e.Api.pointers.integerPointer vec)
+        let ptr = engine.invokeIntPtr(fun e -> e.Api.pointers.integerPointer vec.Handle)
 
         for idx = 0 to n - 1 do
             let value =
@@ -43,7 +41,7 @@ module Create =
                 | Some v -> v
             Marshal.WriteInt32(ptr, idx * sizeof<int>, value)
 
-        { ptr = vec }
+        vec
 
     /// Create a real numeric vector in R, where F# None values correspond
     /// to NAs in R.
@@ -51,7 +49,7 @@ module Create =
         let vec =
             engine.invoke(fun e -> e.Api.allocVector.Invoke(typeAsInt RealVector, Seq.length floats))
 
-        let ptr = engine.invoke(fun e -> e.Api.pointers.realPointer vec)
+        let ptr = engine.invokeIntPtr(fun e -> e.Api.pointers.realPointer vec.Handle)
 
         for i = 0 to Seq.length floats - 1 do
             let bits =
@@ -61,16 +59,17 @@ module Create =
 
             Marshal.WriteInt64(ptr, i * sizeof<int64>, bits)
 
-        { ptr = vec }
+        vec
 
     let dateVector (engine: RInterop.RInstance) (dates: RDate option seq) =
         let dayOffsets =
             dates |> Seq.map (Option.map (fun d -> float d.DaysSinceEpoch))
 
         let vec = realVector engine dayOffsets
-        let cls = NativeApi.install "class" |> engine.invoke
-        let dateClass = NativeApi.mkString "Date" |> engine.invoke
-        NativeApi.setAttribute vec.ptr cls dateClass |> engine.invokeUnit
+        use cls = NativeApi.install "class" |> engine.invoke
+        use dateClass = NativeApi.mkString "Date" |> engine.invoke
+        engine.invokeUnit(fun e -> e.Api.attribute.setAttrib.Invoke(vec.Handle, cls.Handle, dateClass.Handle))
+        // NativeApi.setAttribute vec.Handle cls.Handle dateClass.Handle |> engine.invokeUnit
         vec
 
     let dateTimeVector (engine: RInterop.RInstance) (values: RDateTime option seq) : SymbolicExpression =
@@ -90,14 +89,14 @@ module Create =
         
         let vec = realVector engine seconds
         let classes = [ Some "POSIXct"; Some "POSIXt" ]
-        let classVec = stringVector engine classes
-        let cls = NativeApi.install "class" |> engine.invoke
-        NativeApi.setAttribute vec.ptr cls classVec.ptr |> engine.invokeUnit
+        use classVec = stringVector engine classes
+        use cls = NativeApi.install "class" |> engine.invoke
+        NativeApi.setAttribute vec.Handle cls.Handle classVec.Handle |> engine.invokeUnit
         match timezone with
         | Some tz ->
-            let tzVec = NativeApi.mkString tz |> engine.invoke
-            let tzSym = NativeApi.install "tzone" |> engine.invoke
-            NativeApi.setAttribute vec.ptr tzSym tzVec |> engine.invokeUnit
+            use tzVec = NativeApi.mkString tz |> engine.invoke
+            use tzSym = NativeApi.install "tzone" |> engine.invoke
+            NativeApi.setAttribute vec.Handle tzSym.Handle tzVec.Handle |> engine.invokeUnit
         | None -> ()
         vec
 
@@ -105,7 +104,7 @@ module Create =
         let vec =
             engine.invoke(fun e -> e.Api.allocVector.Invoke(typeAsInt LogicalVector, Seq.length bools))
 
-        let ptr = engine.invoke(fun e -> e.Api.pointers.logicalPointer vec)
+        let ptr = engine.invokeIntPtr(fun e -> e.Api.pointers.logicalPointer vec.Handle)
 
         for i = 0 to Seq.length bools - 1 do
             match Seq.item i bools with
@@ -114,7 +113,7 @@ module Create =
             | None -> NAs.intNa
             |> fun v -> Marshal.WriteInt32(ptr, i * sizeof<int>, v)
 
-        { ptr = vec }
+        vec
 
     let complexVector (engine: RInterop.RInstance) values : SymbolicExpression =
 
@@ -122,7 +121,7 @@ module Create =
         let vec =
             engine.invoke(fun e -> e.Api.allocVector.Invoke(typeAsInt ComplexVector, n))
 
-        let ptr = engine.invoke(fun e -> e.Api.pointers.complexPointer vec)
+        let ptr = engine.invokeIntPtr(fun e -> e.Api.pointers.complexPointer vec.Handle)
 
         values
         |> Seq.fold (fun offset c ->
@@ -133,4 +132,4 @@ module Create =
             offset + 2 * sizeof<double>
         ) 0 |> ignore
 
-        { ptr = vec }
+        vec

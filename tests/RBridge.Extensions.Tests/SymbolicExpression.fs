@@ -17,7 +17,6 @@ let create =
                   Environment.ofNamespace engine.Value "base"
               let meanOpt =
                   Environment.tryGetValue engine.Value baseNs "mean"
-
               match meanOpt with
               | None -> failtest "mean not found in base namespace"
               | Some mean ->
@@ -62,13 +61,13 @@ let symExTests =
 
         testCase "Returns empty list for objects with no class" <| fun _ ->
             let xR = Evaluate.tryEval "42" (Environment.globalEnv engine.Value) engine.Value
-            let x = Expect.wantOk xR "Could not eval 42"
+            use x = Expect.wantOk xR "Could not eval 42"
             let classes = SymbolicExpression.getClasses engine.Value x
             Expect.sequenceEqual classes [] "Numeric scalar should have no class"
 
         testCase "Gets multiple classes in correct inheritance order" <| fun _ ->
             let xR = Evaluate.tryEval "as.POSIXlt(Sys.time())" (Environment.globalEnv engine.Value) engine.Value
-            let x = Expect.wantOk xR "Could not eval code"
+            use x = Expect.wantOk xR "Could not eval code"
             let classes = SymbolicExpression.getClasses engine.Value x
             Expect.sequenceEqual classes [ Some "POSIXlt"; Some "POSIXt" ] "Did not have classes in correct order"
 
@@ -77,4 +76,9 @@ let symExTests =
 
 [<EntryPoint>]
 let main argv =
-    Tests.runTestsInAssemblyWithCLIArgs [ Sequenced ] argv
+
+    printfn "Turning on 'GC torture' mode in R (to catch potential memory errors)."
+    let g = Environment.globalEnv engine.Value
+    let r = Evaluate.tryEval "gctorture(TRUE)" g engine.Value
+
+    Tests.runTestsInAssemblyWithCLIArgs [ Sequenced; Debug ] argv

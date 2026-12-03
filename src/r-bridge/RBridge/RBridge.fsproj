@@ -8,6 +8,7 @@
     <Compile Include="EngineHost.fs" />
     <Compile Include="NativeApi.fs" />
     <Compile Include="Logging.fs" />
+    <Compile Include="MemoryPool.fs" />
     <Compile Include="RInterop.fs" />
     <Compile Include="SExp.fs" />
     <Compile Include="Devices.fs" />
@@ -20,6 +21,9 @@
     <None Include="$(MSBuildProjectDirectory)/../../../artifacts/runtimes/*/native/*"
           Pack="true"
           PackagePath="runtimes" />
+    <None Include="$(MSBuildProjectDirectory)/../../../artifacts/runtimes/$(NETCoreSdkRuntimeIdentifier)/native/*"
+          CopyToOutputDirectory="PreserveNewest"
+          Link="%(Filename)%(Extension)"
+          Pack="false" />
   </ItemGroup>
-  <Import Project="native/native.props" />
 </Project>
