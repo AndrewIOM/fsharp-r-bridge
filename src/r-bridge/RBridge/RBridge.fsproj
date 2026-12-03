@@ -21,5 +21,9 @@
     <None Include="$(MSBuildProjectDirectory)/../../../artifacts/runtimes/*/native/*"
           Pack="true"
           PackagePath="runtimes" />
+    <None Include="$(MSBuildProjectDirectory)/../../../artifacts/runtimes/$(NETCoreSdkRuntimeIdentifier)/native/*"
+          CopyToOutputDirectory="PreserveNewest"
+          Link="%(Filename)%(Extension)"
+          Pack="false" />
   </ItemGroup>
 </Project>
