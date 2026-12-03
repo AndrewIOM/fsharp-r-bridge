@@ -11,10 +11,21 @@ type SymbolicExpression =
     with
         member this.Handle = this.Ptr
         
+        /// For low-level use only. Wrap an R pointer into a symbolic expression
+        /// with memory management in R organised by RBridge.
         static member Create engineId protectFn unprotectFn sexp =
             let slot: int = protectFn sexp
-            let unprotect = fun () -> unprotectFn slot
+            let mutable disposed = 0
+            let unprotect = fun () ->
+                if System.Threading.Interlocked.Exchange(&disposed, 1) = 0 then
+                    unprotectFn slot
             { Ptr = sexp; EngineId = engineId; Unprotect = unprotect }
+
+        /// Bring in an R expression that requires no memory management.
+        /// For example, used by RProvider when converting between erased
+        /// user-facing RExpr and the internal representation.
+        static member Borrow(ptr: nativeint, engineId: Guid) =
+            { Ptr = ptr; EngineId = engineId; Unprotect = ignore }
 
         interface IDisposable with
             member this.Dispose() = this.Unprotect ()
