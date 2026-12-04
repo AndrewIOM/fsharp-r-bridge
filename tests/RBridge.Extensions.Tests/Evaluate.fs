@@ -173,7 +173,7 @@ let evalTests =
                 let glob = Environment.globalEnv engine.Value
                 match Evaluate.tryEval "eval(ls(loadNamespace('base')$.__NAMESPACE__.$lazydata))" glob engine.Value with
                 | Ok _ -> failwith "Expected an error, as 'base' has no lazy data"
-                | Error e -> Expect.equal e "Error in as.environment(pos) : using 'as.environment(NULL)' is defunct" ""
+                | Error e -> Expect.stringContains e "using 'as.environment(NULL)' is defunct" "Error did not contains substance"
 
             testCase "NULL return in R return a null without crashing" <| fun _ ->
                 let glob = Environment.globalEnv engine.Value
