@@ -62,9 +62,13 @@ module NativeApi =
         [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
         type R_ParseVector = delegate of sexp * int * byref<ParseStatus> * sexp -> sexp
 
+        [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
+        type R_curErrorBuf = delegate of unit -> IntPtr
+
         type EvaluateApi =
             { tryEval: R_tryEvalSilent
-              parseVector: R_ParseVector }
+              parseVector: R_ParseVector
+              errorBuffer: R_curErrorBuf }
 
     module Memory =
 
@@ -387,7 +391,8 @@ module NativeApi =
                       newEnv = get "R_NewEnv" }
                 eval =
                     { tryEval = get "R_tryEvalSilent"
-                      parseVector = get "R_ParseVector" }
+                      parseVector = get "R_ParseVector"
+                      errorBuffer = get "R_curErrorBuf" }
                 memory =
                     { preserveObj = get "R_PreserveObject"
                       releaseObj = get "R_ReleaseObject"

@@ -169,5 +169,19 @@ let evalTests =
               
               Expect.equal x y "Array was different when run in parallel mapping"              
 
+            testCase "Errors in R eval return Error with actual error message" <| fun _ ->
+                let glob = Environment.globalEnv engine.Value
+                match Evaluate.tryEval "eval(ls(loadNamespace('base')$.__NAMESPACE__.$lazydata))" glob engine.Value with
+                | Ok _ -> failwith "Expected an error, as 'base' has no lazy data"
+                | Error e -> Expect.equal e "Error in as.environment(pos) : using 'as.environment(NULL)' is defunct" ""
 
+            testCase "NULL return in R return a null without crashing" <| fun _ ->
+                let glob = Environment.globalEnv engine.Value
+                match Evaluate.tryEval "NULL" glob engine.Value with
+                | Ok expr ->
+                    Expect.equal
+                        (SymbolicExpression.getType engine.Value expr)
+                        SymbolicExpression.SexpType.Nil
+                        "NULL did not evaluate to a null sexp"
+                | Error _ -> failwith "Expected an OK result"
          ]

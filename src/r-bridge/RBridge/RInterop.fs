@@ -128,6 +128,7 @@ module RInterop =
           protect : nativeint -> int
           unprotect : int -> unit
           invoke : (NativeApi.REngine -> nativeint) -> SymbolicExpression
+          invokeOption : (NativeApi.REngine -> nativeint) -> SymbolicExpression option
           invokeUnit : (NativeApi.REngine -> unit) -> unit
           invokeInt : (NativeApi.REngine -> int) -> int
           invokeFloat : (NativeApi.REngine -> float) -> float
@@ -136,6 +137,7 @@ module RInterop =
 
     type RCommand =
         | Invoke      of (NativeApi.REngine -> nativeint) * TaskCompletionSource<SymbolicExpression>
+        | InvokeOpt   of (NativeApi.REngine -> nativeint) * TaskCompletionSource<SymbolicExpression option>
         | InvokeU     of (NativeApi.REngine -> unit)      * TaskCompletionSource<unit>
         | InvokeI     of (NativeApi.REngine -> int)       * TaskCompletionSource<int>
         | InvokeF     of (NativeApi.REngine -> float)     * TaskCompletionSource<float>
@@ -173,6 +175,22 @@ module RInterop =
                                     (fun s -> MemoryPool.unprotectSexp s memoryPool)
                                     res
                             tcs.SetResult expr
+                        with ex ->
+                            logger.debug ex.Message
+                            tcs.SetException ex
+
+                    | InvokeOpt(work, tcs) ->
+                        try
+                            match work engine with
+                            | 0n -> tcs.SetResult None
+                            | ptr ->
+                                let expr =
+                                    SymbolicExpression.Create
+                                        engineId
+                                        (fun s -> MemoryPool.protectSexp s engine memoryPool)
+                                        (fun s -> MemoryPool.unprotectSexp s memoryPool)
+                                        ptr
+                                tcs.SetResult (Some expr)
                         with ex ->
                             logger.debug ex.Message
                             tcs.SetException ex
@@ -235,6 +253,11 @@ module RInterop =
             queue.Add(Invoke(work, tcs))
             tcs.Task.Result
 
+        let invokeOption work =
+            let tcs = TaskCompletionSource<SymbolicExpression option>()
+            queue.Add(InvokeOpt(work, tcs))
+            tcs.Task.Result
+
         let invokeUnit work =
             let tcs = TaskCompletionSource<unit>()
             queue.Add(InvokeU(work, tcs))
@@ -269,6 +292,7 @@ module RInterop =
           protect     = protect
           unprotect   = unprotectFn
           invoke      = invoke
+          invokeOption = invokeOption
           invokeUnit  = invokeUnit
           invokeInt   = invokeInt
           invokeFloat = invokeFloat

@@ -1,3 +1,4 @@
+* 1.3.2 - Improved R error and null handling
 * 1.3.1 - 'internal' hooks for RProvider added
 * 1.3.0 - New memory management layer; disposable symbolic expressions
 * 1.2.1 - Fix native lib build on macos intel (1.2.0 contained arm build)

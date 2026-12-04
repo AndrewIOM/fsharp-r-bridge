@@ -86,33 +86,31 @@ module Lists =
 module Evaluate =
 
     /// Extract an error message from a returned error pointer.
-    let internal extractError (engine: RInterop.RInstance) (errExpr: SymbolicExpression) =
-        if errExpr.Handle = 0n then "R evaluation error (no error provided)"
-        else
-            let t = SymbolicExpression.getType engine errExpr
-            use msgExpr = Lists.getListItemByName engine "message" errExpr
-            match getType engine msgExpr with
-            | CharacterVector ->
-                Extract.extractStringArray engine msgExpr
-                |> Seq.tryHead
-                |> Option.bind id
-                |> Option.defaultValue "R evaluation error"
-            | _ -> "R evaluation error"
+    let internal extractError (engine: RInterop.RInstance) =
+        let bufPtr = engine.invokeIntPtr (fun e -> e.Api.eval.errorBuffer.Invoke())
+        if bufPtr = 0n then "R evaluation error (no error provided)"
+        else 
+            match System.Runtime.InteropServices.Marshal.PtrToStringUTF8 bufPtr with
+            | null -> ""
+            | s -> s.Trim()
 
     let tryEval' expr env (engine: RInterop.RInstance) =
         let mutable err = 0
         let resultPtr =
-            engine.invoke(fun e -> e.Api.eval.tryEval.Invoke(expr, env, &err))
-        if err <> 0 then
-            Error resultPtr
-        else
-            Ok resultPtr
+            engine.invokeOption(fun e -> e.Api.eval.tryEval.Invoke(expr, env, &err))
+        
+        match err, resultPtr with
+        | 0, Some sexp -> Ok sexp
+        | 0, None -> Error "R failed to eval without an error."
+        | _, Some sexp ->
+            (sexp :> System.IDisposable).Dispose()
+            extractError engine |> Error
+        | _, None -> extractError engine |> Error
 
     /// Evaluate raw R code in the R engine. The code must contain
     /// only a single expression, not multiple expressions.
     let tryEval (code: string) (env: REnvironment) (engine: RInterop.RInstance) =
         use strVec = Create.stringVector engine [| Some code |]
-        let s = Extract.extractStringArray engine strVec
         let mutable status =
             NativeApi.Evaluate.ParseStatus.PARSE_NULL
         use exprVec =
@@ -122,14 +120,11 @@ module Evaluate =
             failwithf "Parse error (%A) in expression: %s" status code
         if NativeApi.length exprVec.Handle |> engine.invokeInt <> 1 then
             failwith "The code contained multiple expressions, when only one is permitted here."
-        // Extract the first (and only) parsed expression from the VECSXP,
-        // as a EXPRSXP:
+        
         use firstExpr =
             SymbolicExpression.getVectorElement engine exprVec 0
 
-        match tryEval' firstExpr.Handle env.Pointer engine with
-        | Ok ptr -> ptr |> Ok
-        | Error errPtr -> extractError engine errPtr |> Error
+        tryEval' firstExpr.Handle env.Pointer engine
 
     /// Call a function with named and / or unnamed arguments, formatted as a
     /// paired list.
@@ -147,9 +142,7 @@ module Evaluate =
         engine.invokeUnit(fun e -> e.Api.linkedLists.setCar callPtr.Handle fn.Handle)
         engine.invokeUnit(fun e -> e.Api.linkedLists.setCdr callPtr.Handle pairlist.Handle)
 
-        match tryEval' callPtr.Handle rEnv.Pointer engine with
-        | Ok ptr -> ptr |> Ok
-        | Error errPtr -> extractError engine errPtr |> Error
+        tryEval' callPtr.Handle rEnv.Pointer engine
 
 
 module Promise =
