@@ -1,3 +1,4 @@
+* 1.3.3 - Hide sexp from public API and use internal safe handles
 * 1.3.2 - Improved R error and null handling
 * 1.3.1 - 'internal' hooks for RProvider added
 * 1.3.0 - New memory management layer; disposable symbolic expressions
