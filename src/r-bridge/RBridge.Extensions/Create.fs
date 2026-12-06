@@ -4,6 +4,7 @@ open System
 open System.Runtime.InteropServices
 open RBridge
 open RBridge.SymbolicExpression
+open RBridge.Operators
 
 /// NA values used by R in its atomic types.
 module NAs =
@@ -32,7 +33,7 @@ module Create =
         let n = Array.length xs
         let vec = engine.invoke(fun e -> e.Api.allocVector.Invoke(typeAsInt IntegerVector, n))
 
-        let ptr = engine.invokeIntPtr(fun e -> e.Api.pointers.integerPointer vec.Handle)
+        let ptr = engine.invokeIntPtr(fun e -> e.Api.pointers.integerPointer @@@ vec)
 
         for idx = 0 to n - 1 do
             let value =
@@ -49,7 +50,7 @@ module Create =
         let vec =
             engine.invoke(fun e -> e.Api.allocVector.Invoke(typeAsInt RealVector, Seq.length floats))
 
-        let ptr = engine.invokeIntPtr(fun e -> e.Api.pointers.realPointer vec.Handle)
+        let ptr = engine.invokeIntPtr(fun e -> e.Api.pointers.realPointer @@@ vec)
 
         for i = 0 to Seq.length floats - 1 do
             let bits =
@@ -61,6 +62,16 @@ module Create =
 
         vec
 
+    let setAttrib' (vec: SymbolicExpression) (cls: SymbolicExpression) (value: SymbolicExpression) (e: RInterop.RInstance) =
+        vec.Use(fun vec ->
+            cls.Use(fun cls ->
+                value.Use(fun dateClass ->
+                    e.invokeUnit(fun e -> e.Api.attribute.setAttrib.Invoke(vec, cls, dateClass))
+                )
+            )
+        )
+
+
     let dateVector (engine: RInterop.RInstance) (dates: RDate option seq) =
         let dayOffsets =
             dates |> Seq.map (Option.map (fun d -> float d.DaysSinceEpoch))
@@ -68,8 +79,8 @@ module Create =
         let vec = realVector engine dayOffsets
         use cls = NativeApi.install "class" |> engine.invoke
         use dateClass = NativeApi.mkString "Date" |> engine.invoke
-        engine.invokeUnit(fun e -> e.Api.attribute.setAttrib.Invoke(vec.Handle, cls.Handle, dateClass.Handle))
-        // NativeApi.setAttribute vec.Handle cls.Handle dateClass.Handle |> engine.invokeUnit
+        setAttrib' vec cls dateClass engine
+
         vec
 
     let dateTimeVector (engine: RInterop.RInstance) (values: RDateTime option seq) : SymbolicExpression =
@@ -91,12 +102,12 @@ module Create =
         let classes = [ Some "POSIXct"; Some "POSIXt" ]
         use classVec = stringVector engine classes
         use cls = NativeApi.install "class" |> engine.invoke
-        NativeApi.setAttribute vec.Handle cls.Handle classVec.Handle |> engine.invokeUnit
+        setAttrib' vec cls classVec engine
         match timezone with
         | Some tz ->
             use tzVec = NativeApi.mkString tz |> engine.invoke
             use tzSym = NativeApi.install "tzone" |> engine.invoke
-            NativeApi.setAttribute vec.Handle tzSym.Handle tzVec.Handle |> engine.invokeUnit
+            setAttrib' vec tzSym tzVec engine
         | None -> ()
         vec
 
@@ -104,7 +115,7 @@ module Create =
         let vec =
             engine.invoke(fun e -> e.Api.allocVector.Invoke(typeAsInt LogicalVector, Seq.length bools))
 
-        let ptr = engine.invokeIntPtr(fun e -> e.Api.pointers.logicalPointer vec.Handle)
+        let ptr = engine.invokeIntPtr(fun e -> e.Api.pointers.logicalPointer @@@ vec)
 
         for i = 0 to Seq.length bools - 1 do
             match Seq.item i bools with
@@ -121,7 +132,7 @@ module Create =
         let vec =
             engine.invoke(fun e -> e.Api.allocVector.Invoke(typeAsInt ComplexVector, n))
 
-        let ptr = engine.invokeIntPtr(fun e -> e.Api.pointers.complexPointer vec.Handle)
+        let ptr = engine.invokeIntPtr(fun e -> e.Api.pointers.complexPointer @@@ vec)
 
         values
         |> Seq.fold (fun offset c ->

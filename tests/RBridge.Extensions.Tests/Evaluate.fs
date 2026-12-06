@@ -62,7 +62,7 @@ let environmentTests =
           <| fun _ ->
               let a = Environment.createEmpty engine.Value
               let b = Environment.createEmpty engine.Value
-              Expect.notEqual a.Pointer b.Pointer "The environments were the same"
+              Expect.isFalse (SymbolicExpression.areSame a.Sexp b.Sexp) "The environments were the same"
 
           testCase "ofSExp recognises environments"
           <| fun _ ->
@@ -87,8 +87,14 @@ let environmentTests =
               use eSym = NativeApi.install "env" |> engine.Value.invoke
 
               use globEnv = engine.Value.invoke(fun e -> e.Api.globalEnv)
-              NativeApi.defineVar eSym.Handle env.Pointer globEnv.Handle |> engine.Value.invokeUnit
-              |> ignore
+              eSym.Use(fun eSym ->
+                env.Sexp.Use(fun env ->
+                    globEnv.Use(fun globEnv ->
+                    NativeApi.defineVar eSym env globEnv |> engine.Value.invokeUnit
+                    |> ignore
+                    )
+                )
+              )
 
               Evaluate.tryEval
                   (sprintf "assign('x', %i, envir = env)" value)

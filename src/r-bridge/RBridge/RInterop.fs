@@ -5,30 +5,39 @@ open System.Threading
 open System.Threading.Tasks
 open System.Collections.Concurrent
 
+/// A representation of a native pointer in R, which will be
+/// flagged for cleanup by R's GC by the .NET GC if the symbolic
+/// expression becomes unreachable.
+type internal RSafeHandle(ptr: nativeint, unprotectFn: unit -> unit, ownsHandle: bool) =
+    inherit Runtime.InteropServices.SafeHandle(0n, ownsHandle)
+
+    do base.SetHandle ptr
+
+    override this.IsInvalid = this.handle = 0n
+
+    override __.ReleaseHandle() =
+        unprotectFn ()
+        true
+
+/// A symbolic expression within R.
 type SymbolicExpression =
-    private { Ptr: nativeint; EngineId: Guid; Unprotect: unit -> unit }
+    private { Ptr: RSafeHandle; EngineId: Guid }
 
     with
-        member this.Handle = this.Ptr
-        
+        member this.Use(f: nativeint -> 'a) : 'a =
+            let res = f (this.Ptr.DangerousGetHandle())
+            GC.KeepAlive this
+            res
+
         /// For low-level use only. Wrap an R pointer into a symbolic expression
         /// with memory management in R organised by RBridge.
         static member Create engineId protectFn unprotectFn sexp =
             let slot: int = protectFn sexp
-            let mutable disposed = 0
-            let unprotect = fun () ->
-                if System.Threading.Interlocked.Exchange(&disposed, 1) = 0 then
-                    unprotectFn slot
-            { Ptr = sexp; EngineId = engineId; Unprotect = unprotect }
-
-        /// Bring in an R expression that requires no memory management.
-        /// For example, used by RProvider when converting between erased
-        /// user-facing RExpr and the internal representation.
-        static member Borrow(ptr: nativeint, engineId: Guid) =
-            { Ptr = ptr; EngineId = engineId; Unprotect = ignore }
+            let handle = new RSafeHandle(sexp, (fun () -> unprotectFn slot), true)
+            { Ptr = handle; EngineId = engineId }
 
         interface IDisposable with
-            member this.Dispose() = this.Unprotect ()
+            member this.Dispose() = this.Ptr.Dispose()
 
 
 /// A module that represnts the interop layer with the R API.

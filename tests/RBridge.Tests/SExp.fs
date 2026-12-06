@@ -63,7 +63,11 @@ let exprTypes =
               let cdr = engine.Value.invoke(fun e -> e.Api.nilValue)
 
               let ptr =
-                  engine.Value.invoke(fun e -> e.Api.construct.cons.Invoke(car.Handle, cdr.Handle))
+                  car.Use(fun car ->
+                    cdr.Use(fun cdr ->
+                        engine.Value.invoke(fun e -> e.Api.construct.cons.Invoke(car, cdr))                    
+                    )
+                  )
 
               let t =
                   SymbolicExpression.getType engine.Value ptr
@@ -76,7 +80,9 @@ let exprTypes =
                   engine.Value.invoke(fun e -> e.Api.symbol.install.Invoke "+")
 
               let ptr =
-                  engine.Value.invoke(fun e -> e.Api.construct.lang1.Invoke sym.Handle)
+                  sym.Use(fun sym ->
+                    engine.Value.invoke(fun e -> e.Api.construct.lang1.Invoke sym)
+                  )
 
               let t =
                   SymbolicExpression.getType engine.Value ptr

@@ -4,7 +4,7 @@ namespace RBridge.Extensions
 type REnvironment =
     private
     | REnvironment of RBridge.SymbolicExpression
-    member this.Pointer = this |> fun (REnvironment p) -> p.Handle
+
     member this.Sexp = this |> fun (REnvironment p) -> p
 
 /// Represents an R complex number, which is

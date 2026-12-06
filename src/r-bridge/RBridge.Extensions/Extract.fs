@@ -17,6 +17,7 @@ module Extract =
     open RBridge.SymbolicExpression
     open System.Runtime.InteropServices
     open System
+    open RBridge.Operators
 
     /// NA values used by R in its atomic types.
     module NAs =
@@ -25,20 +26,20 @@ module Extract =
 
 
     let extractSymbol (engine: RInterop.RInstance) (sexp: SymbolicExpression) : string =
-        use charsPtr = engine.invoke (fun e -> e.Api.symbol.getPrintName sexp.Handle)
-        let utf8Ptr = engine.invokeIntPtr (fun e -> e.Api.translateUtf8.Invoke charsPtr.Handle)
+        use charsPtr = engine.invoke (fun e -> e.Api.symbol.getPrintName @@@ sexp)
+        let utf8Ptr = engine.invokeIntPtr (fun e -> e.Api.translateUtf8.Invoke @@@ charsPtr)
         Marshal.PtrToStringUTF8 utf8Ptr
 
     let extractChar (engine: RInterop.RInstance) (sexp: SymbolicExpression) : string =
-        let ptr = engine.invokeIntPtr(fun e -> e.Api.translateUtf8.Invoke sexp.Handle)
+        let ptr = engine.invokeIntPtr(fun e -> e.Api.translateUtf8.Invoke @@@ sexp)
         Marshal.PtrToStringUTF8 ptr
 
     /// Extracts an integer array from an R vector. Returns
     /// an option value where NA = None.
     let extractIntArray (engine: RInterop.RInstance) (sexp: SymbolicExpression) : int option [] =
-        let len = engine.invokeInt (NativeApi.length sexp.Handle)
+        let len = sexp.Use(fun sexp -> engine.invokeInt (NativeApi.length sexp))
 
-        let ptr = engine.invokeIntPtr(fun e -> e.Api.pointers.integerPointer sexp.Handle)
+        let ptr = engine.invokeIntPtr(fun e -> e.Api.pointers.integerPointer @@@ sexp)
 
         let arr = Array.zeroCreate<int> len
         Marshal.Copy(ptr, arr, 0, len)
@@ -47,16 +48,16 @@ module Extract =
     /// Extracts an F# float (double) array from an R real vector. Returns
     /// an option value where NA = None.
     let extractFloatArray (engine: RInterop.RInstance) (sexp: SymbolicExpression) : float option [] =
-        let len = engine.invokeInt(NativeApi.length sexp.Handle)
-        let ptr = engine.invokeIntPtr(fun e -> e.Api.pointers.realPointer sexp.Handle)
+        let len = sexp.Use(fun sexp -> engine.invokeInt (NativeApi.length sexp))
+        let ptr = engine.invokeIntPtr(fun e -> e.Api.pointers.realPointer @@@ sexp)
         let arr = Array.zeroCreate<float> len
         Marshal.Copy(ptr, arr, 0, len)
         arr |> Array.map(fun i -> if Real.isNA engine i then None else Some i )
 
     let extractStringArray (engine: RInterop.RInstance) (sexp: SymbolicExpression) : string option [] =
-        let len = NativeApi.length sexp.Handle |> engine.invokeInt
+        let len = sexp.Use(fun sexp -> engine.invokeInt (NativeApi.length sexp))
         let ptr =
-            engine.invokeIntPtr(fun e -> e.Api.pointers.stringPointer sexp.Handle) // pointer to SEXP*
+            engine.invokeIntPtr(fun e -> e.Api.pointers.stringPointer @@@ sexp) // pointer to SEXP*
         Array.init
             len
             (fun i ->
@@ -91,8 +92,8 @@ module Extract =
             | _ -> None)
 
     let extractComplexArray (engine: RInterop.RInstance) (sexp: SymbolicExpression) : RComplex option [] =
-        let len = NativeApi.length sexp.Handle |> engine.invokeInt
-        let ptr = engine.invokeIntPtr(fun e -> e.Api.pointers.complexPointer sexp.Handle)
+        let len = sexp.Use(fun sexp -> engine.invokeInt (NativeApi.length sexp))
+        let ptr = engine.invokeIntPtr(fun e -> e.Api.pointers.complexPointer @@@ sexp)
         Array.init len (fun i ->
             let offset = i * 2 * sizeof<double>
             let realBits = Marshal.ReadInt64(ptr, offset)
@@ -105,17 +106,17 @@ module Extract =
         )
 
     let extractRawArray (engine: RInterop.RInstance) (sexp: SymbolicExpression) : SymbolicExpression [] =
-        let len = NativeApi.length sexp.Handle |> engine.invokeInt
-        let ptr = engine.invokeIntPtr(fun e -> e.Api.pointers.vectorPointer sexp.Handle)
+        let len = sexp.Use(fun sexp -> engine.invokeInt (NativeApi.length sexp))
+        let ptr = engine.invokeIntPtr(fun e -> e.Api.pointers.vectorPointer @@@ sexp)
         Array.init len (fun i ->
             let elemPtr = Marshal.ReadIntPtr(ptr, i * IntPtr.Size)
             SymbolicExpression.Create engine.engineId engine.protect engine.unprotect elemPtr)
 
     let extractList (engine: RInterop.RInstance) (sexp: SymbolicExpression) : SymbolicExpression [] =
-        let len = NativeApi.length sexp.Handle |> engine.invokeInt
+        let len = sexp.Use(fun sexp -> engine.invokeInt (NativeApi.length sexp))
 
         let ptr =
-            engine.invokeIntPtr(fun e -> e.Api.pointers.vectorPointer sexp.Handle) // pointer to SEXP*
+            engine.invokeIntPtr(fun e -> e.Api.pointers.vectorPointer @@@ sexp) // pointer to SEXP*
 
         Array.init
             len
@@ -127,11 +128,13 @@ module Extract =
         Array2D.init rows cols (fun r c -> get (c * rows + r))
 
     let private extractMatrix (engine: RInterop.RInstance) (sexp: SymbolicExpression) (extract: RInterop.RInstance -> SymbolicExpression -> 'a array) =
-        let rows = NativeApi.nrows sexp.Handle |> engine.invokeInt
-        let cols = NativeApi.ncols sexp.Handle |> engine.invokeInt
+        let rows, cols =
+            sexp.Use(fun sexp ->
+                NativeApi.nrows sexp |> engine.invokeInt,
+                NativeApi.ncols sexp |> engine.invokeInt
+            )
         let flat = extract engine sexp
         buildMatrix rows cols (fun i -> flat.[i])
-
 
     let extractDoubleMatrix engine sexp : float option [,] = extractMatrix engine sexp extractFloatArray
 
